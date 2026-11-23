@@ -9,8 +9,6 @@ A native iPhone app for finding, logging and ranking restaurants, where every sc
   <img src="docs/screenshots/08-discover.png" width="24%" alt="Discover">
 </p>
 
-The screenshots predate the current look and the slide-by-slide Log a visit flow.
-
 Swift and SwiftUI, iOS 17+, iPhone only. Google Maps SDK and Places for search and maps, Supabase for accounts and data, Sign in with Apple.
 
 ## Where things stand
