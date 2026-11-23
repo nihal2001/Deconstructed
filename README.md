@@ -9,6 +9,8 @@ A native iPhone app for finding, logging and ranking restaurants, where every sc
   <img src="docs/screenshots/08-discover.png" width="24%" alt="Discover">
 </p>
 
+The screenshots predate the current look and the slide-by-slide Log a visit flow.
+
 Swift and SwiftUI, iOS 17+, iPhone only. Google Maps SDK and Places for search and maps, Supabase for accounts and data, Sign in with Apple.
 
 ## Where things stand
@@ -77,6 +79,7 @@ Only the anon key ships in the app. The service-role key is used solely inside t
 - A system's criteria live in **immutable versions**. Changing criteria publishes a new version; renaming does not. Every rating records the exact version it used and is never recalculated.
 - The three **standard** systems are shared by everyone, which is what makes community averages meaningful. Editing one creates a personal copy and puts the standard one in your archive; you can restore it and keep both.
 - A **rating revision** is one scoring of a visit. Changing scores, or re-rating with another system or version, adds a revision and marks the old one superseded. Only the active revision counts.
+- **Logging a visit** is a set of slides, none of which scroll: the date and system, then one slide per criterion (picking a score moves straight on), then notes, photos, dishes, spend and visibility, then a summary with **Submit rating**. A rated visit is one tap per criterion plus start, skip and submit. **Save draft** is in the nav bar, and a draft reopens at its first unscored criterion.
 - **Rankings** default to one system and version. "All systems" labels each score with its system. Equal totals share a rank (1, 2, 2, 4) and are listed A–Z, with no hidden tiebreaker.
 - **Community scores** are per standard system version, count each person once through their latest public visit, and are marked "Limited ratings" under five people. Custom systems are never averaged.
 
@@ -86,7 +89,7 @@ The starter rubrics are defined once, in `Deconstructed/Resources/StarterSystems
 
 - Moving the map never searches. Area search runs only from **Search this area**. On the map it splits the screen into a 3 × 3 grid and searches each tile, so results spread across the view (nine billed requests per tap).
 - Autocomplete waits for a 350 ms pause and three characters, and uses one session token per search, closed by the details request when a suggestion is picked.
-- Field masks are tiered: coordinate only for pins, six core fields for search and profiles, hours and contact only when the user asks. Photos and ratings are never requested.
+- Field masks are tiered: coordinate only for pins, six core fields for search and profiles, and price level, hours and contact only when the user opens a map tile or asks for them. Photos and ratings are never requested.
 - Opening a search result reuses what the search returned.
 - Only place IDs are stored. Coordinates are cached for at most 30 days. Names are not stored at all, so lists fetch them once per launch. That is the app's main ongoing cost, and the doc below sizes it.
 - Requests are counted and capped on the device, and quota errors show a message with a retry. Lists wait out the per-minute cap and fill in on their own. In Debug builds, Profile → Search usage shows the counts.
@@ -116,7 +119,7 @@ docs/                   Public pages (privacy, terms, support), App Store text, 
 
 The public pages are plain HTML in `docs/`, served by GitHub Pages from `main`. Their addresses are in `AppLinks`.
 
-Screens depend only on the two protocols in `Services/ServiceProtocols.swift`, so either provider can be replaced. The rating form is one view (`RatingForm`) generated from a system version; no system has its own form.
+Screens depend only on the two protocols in `Services/ServiceProtocols.swift`, so either provider can be replaced. Log a visit builds its scoring slides from a system version (`LogVisitView` and `ScoringSteps`); no system has its own form.
 
 ## Tests
 
