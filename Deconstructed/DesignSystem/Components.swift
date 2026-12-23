@@ -26,18 +26,17 @@ struct Tag: View {
             if let symbol { Image(systemName: symbol).imageScale(.small) }
             Text(text)
         }
-        .font(.system(.caption, design: .rounded, weight: .semibold))
-        .foregroundStyle(solid ? Color.white : (tone == .neutral ? Theme.ink : tone.color))
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(solid ? Theme.onTint : (tone == .neutral ? Theme.ink : tone.color))
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        // A soft scoop of the tone's colour; solid tags get the glossy fill.
-        .background { if solid { Gloss(shape: Capsule(), strength: 0.35) } }
-        .background(solid ? tone.color : tone.color.opacity(tone == .neutral ? 0.10 : 0.13), in: Capsule())
+        // A flat paper tag: sunk into the ground, or cut from the tone's colour when solid.
+        .background(solid ? tone.color : Theme.fill, in: Capsule())
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The look of every chip: a glass capsule, or glossy cobalt with white text when it is on.
+/// The look of every chip: a pill sunk into the ground, circled by the pen ring when it is on.
 /// Wrap it in a `Button`, a `Menu` or a link.
 struct ChipLabel: View {
     var text: String
@@ -52,22 +51,21 @@ struct ChipLabel: View {
             Text(text).lineLimit(1)
             if let trailingSymbol { Image(systemName: trailingSymbol).imageScale(.small) }
         }
-        .font(.system(.subheadline, design: .rounded, weight: .semibold))
-        .foregroundStyle(isOn ? Theme.onTint : Theme.ink)
-        .padding(.horizontal, 16)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 14)
         .frame(minHeight: 38)
-        .background { Gloss(shape: Capsule(), strength: isOn ? 0.35 : 0.5) }
-        .background { Capsule().fill(isOn ? AnyShapeStyle(Theme.keyGradient) : AnyShapeStyle(Theme.plate)) }
-        .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: 1) }
-        .shadow(color: (isOn ? Theme.cobalt : Theme.shadowInk).opacity(isOn ? 0.3 : 0.08), radius: 10, y: 5)
+        .background { Capsule().fill(isOn ? Color.clear : Theme.fill) }
+        .penRing(isOn, inset: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 10), stretch: true)
+        .animation(Motion.pop, value: isOn)
         // A 38pt capsule in a 44pt target.
         .padding(.vertical, 3)
         .contentShape(Rectangle())
     }
 }
 
-/// A row of glass chips standing in for a segmented control: the chosen one is glossy cobalt with
-/// white text, the rest are glass. Wraps at large Dynamic Type sizes, or stays on one line the
+/// A row of chips standing in for a segmented control: the chosen one is circled by the pen
+/// ring, the rest sit in the ground. Wraps at large Dynamic Type sizes, or stays on one line the
 /// caller scrolls with `wraps: false`.
 struct SegmentedChips<Value: Hashable>: View {
     var title: String
@@ -97,7 +95,7 @@ struct SegmentedChips<Value: Hashable>: View {
     }
 }
 
-/// A chip that opens a menu of values to filter by, and turns cobalt showing the chosen one.
+/// A chip that opens a menu of values to filter by, circled while a value is chosen.
 struct FilterMenu: View {
     var title: String
     var options: [String]
@@ -123,7 +121,7 @@ struct FilterMenu: View {
     }
 }
 
-/// A chip that chooses the order of a list. Always glass: a sort is never "on".
+/// A chip that chooses the order of a list. Never circled: a sort is never "on".
 struct SortMenu<Value: Hashable>: View {
     var options: [Value]
     @Binding var selection: Value
@@ -155,7 +153,7 @@ struct ChipRow<Content: View>: View {
     }
 }
 
-/// Rows that belong together in one glass panel, split by quiet dividers. Cleaner than a card
+/// Rows that belong together in one flat paper panel, split by thin rules. Cleaner than a card
 /// per row for anything that is a plain list. Rows bring their own padding.
 struct RowPanel<Data: RandomAccessCollection, ID: Hashable, Row: View>: View {
     var data: Data
@@ -195,13 +193,12 @@ struct DemoBadge: View {
 
     var body: some View {
         // Quiet on purpose: it sits beside every name, so it must not outshout ranks and scores.
-        // Opaque in both schemes, so it stays legible on the key panel too.
         Text("Demo")
-            .font(.system(.caption2, design: .rounded, weight: .semibold))
-            .foregroundStyle(Color(hex: Theme.inkSoftHex))
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Theme.inkSoft)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Color(hex: 0xE3E8EF), in: Capsule())
+            .background(Theme.fill, in: Capsule())
             .fixedSize()
             .accessibilityLabel(label)
     }
@@ -243,7 +240,7 @@ struct SectionTitle: View {
     private var titles: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(text)
-                .font(.display(.title3))
+                .font(.display(.title2, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
             if let detail {
@@ -254,25 +251,34 @@ struct SectionTitle: View {
     }
 }
 
+/// A cut-paper avatar: a disc in the person's colour with a second shape cut over its lower
+/// edge, initials on top.
 struct Avatar: View {
     var profile: UserProfile
     var size: CGFloat = 40
 
-    private var color: Color {
-        let colors = [Theme.coral, Theme.cobalt, Theme.violet, Theme.aqua, Theme.amber, Theme.pink]
-        return colors[Int(profile.id.uuid.14 ^ profile.id.uuid.15) % colors.count]
-    }
+    private static let pairs: [(UInt32, UInt32)] = [
+        (0xE0301F, 0xFFD430), (0x1F2FA8, 0xFF8A78), (0x00693F, 0xFFD430),
+        (0xE39B00, 0x1F2FA8), (0xD6307A, 0x7FB2FF), (0x6B3FA0, 0x45C886),
+    ]
+
+    private var pick: Int { Int(profile.id.uuid.14 ^ profile.id.uuid.15) }
 
     var body: some View {
-        Text(profile.initials)
-            .font(.display(size: size * 0.40))
-            .foregroundStyle(Theme.text(on: color))
-            .frame(width: size, height: size)
-            .background { Gloss(shape: Circle(), strength: 0.4) }
-            .background(color, in: Circle())
-            .overlay { Circle().strokeBorder(.white, lineWidth: max(1.5, size * 0.05)) }
-            .shadow(color: color.opacity(0.35), radius: 8, y: 4)
-            .accessibilityHidden(true)
+        let pair = Self.pairs[pick % Self.pairs.count]
+        let angle = Double.pi * (0.25 + Double(pick % 7) / 14)
+        ZStack {
+            Circle().fill(Color(hex: pair.0))
+            Circle()
+                .fill(Color(hex: pair.1))
+                .frame(width: size * 0.48, height: size * 0.48)
+                .offset(x: size * 0.4 * cos(angle), y: size * 0.4 * sin(angle))
+            Text(profile.initials)
+                .font(.display(size: size * 0.38, weight: .heavy, relativeTo: .body))
+                .foregroundStyle(pair.0 == 0xE39B00 ? Theme.night : Theme.pale)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -304,7 +310,7 @@ struct ErrorBanner: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Theme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }
@@ -320,7 +326,7 @@ struct EmptyState: View {
         VStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 34, weight: .light))
-                .foregroundStyle(Theme.tint)
+                .foregroundStyle(Theme.inkSoft)
                 .accessibilityHidden(true)
             Text(title).font(.display(.title3)).foregroundStyle(Theme.ink)
             Text(message)

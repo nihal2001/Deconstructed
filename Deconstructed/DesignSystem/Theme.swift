@@ -1,30 +1,32 @@
 import SwiftUI
 import UIKit
 
-/// Palette and type for the app: glass gelato, Ocean Neon.
+/// Palette and type for the app: cut paper.
 ///
-/// Content sits on calm steel. Panels are glossy frosted glass: a white gradient with a bright
-/// top edge and a soft diffuse shadow, very round. Colour is saved for what matters: the key
-/// panel on each screen is a cobalt-to-ocean glass slab, the podium is glossy coral, cyan and
-/// cobalt scoops, the primary action is cobalt, and criteria keep their own scoop colours. Text and surfaces are
-/// dynamic, so a subtree forced into the dark colour scheme (the key panel) reads in white.
+/// Every area of the app sits on its own bright paper ground: lilac for a restaurant, peach
+/// for Discover, cream for the map, blue for Rankings, mint for Friends, pink for Profile.
+/// Content lies flat on the ground, split by thin rules rather than boxed in panels. Ink is a
+/// deep aubergine; actions are dark pills. Scores are tally marks, one hand-cut mark per point,
+/// in the criterion's colour. Anything selected is circled by the same pen ring.
 ///
+/// Text and surfaces are dynamic: a subtree on a dark ground (the aubergine total, the cobalt
+/// and green scoring sheets) runs in the dark colour scheme, so ink and rules turn pale on it.
 /// The app itself is light only.
 enum Theme {
-    // Steel
-    static let steelTopHex: UInt32 = 0xEEF2F6
-    static let steelBottomHex: UInt32 = 0xDFE5EC
-    static let stockHex: UInt32 = steelTopHex
-    static let inkHex: UInt32 = 0x18202B
-    static let inkSoftHex: UInt32 = 0x56606C
+    // Ink and paper
+    static let inkHex: UInt32 = 0x1A0F16
+    static let paleHex: UInt32 = 0xFFF4E2
+    static let inkSoftHex: UInt32 = 0x5F5459
+    static let stockHex: UInt32 = Ground.place.hex
+    static let steelBottomHex: UInt32 = Ground.place.hex
 
-    // Scoops (Ocean Neon)
-    static let coralHex: UInt32 = 0xFF4D3A
-    static let cobaltHex: UInt32 = 0x2F6BFF
-    static let amberHex: UInt32 = 0xFFB000
-    static let aquaHex: UInt32 = 0x00C2A8
-    static let violetHex: UInt32 = 0x8B3DFF
-    static let pinkHex: UInt32 = 0xFF4FA3
+    // Cut-paper criterion colours (on light grounds), kept under their old names
+    static let coralHex: UInt32 = 0xE0301F
+    static let cobaltHex: UInt32 = 0x1F2FA8
+    static let amberHex: UInt32 = 0xE39B00
+    static let aquaHex: UInt32 = 0x00693F
+    static let violetHex: UInt32 = 0x6B3FA0
+    static let pinkHex: UInt32 = 0xD6307A
 
     static let coral = Color(hex: coralHex)
     static let cobalt = Color(hex: cobaltHex)
@@ -33,98 +35,189 @@ enum Theme {
     static let violet = Color(hex: violetHex)
     static let pink = Color(hex: pinkHex)
 
+    /// The pale paper: text on dark pills and dark grounds.
+    static let pale = Color(hex: paleHex)
+    /// The deep aubergine of ink, pills and the total sheet.
+    static let night = Color(hex: inkHex)
+
     // Surfaces
-    static let canvas = Color(hex: steelTopHex)
-    static let canvasGradient = LinearGradient(colors: [Color(hex: steelTopHex), Color(hex: steelBottomHex)],
-                                               startPoint: .top, endPoint: .bottom)
-    /// A glass panel's body.
-    static let plate = dynamic(light: UIColor.white.withAlphaComponent(0.72), dark: UIColor.white.withAlphaComponent(0.16))
-    /// Sunk wells: unselected chips, tracks.
-    static let fill = dynamic(light: UIColor(hex: 0xE3E8EF), dark: UIColor.white.withAlphaComponent(0.20))
-    /// Quiet dividers.
-    static let hairline = dynamic(light: UIColor(hex: 0xD5DCE4), dark: UIColor.white.withAlphaComponent(0.28))
-    /// The bright edge round every glass panel and control.
-    static let rule = dynamic(light: UIColor.white.withAlphaComponent(0.9), dark: UIColor.white.withAlphaComponent(0.45))
+    static let canvas = Color(hex: Ground.place.hex)
+    static let canvasGradient = LinearGradient(colors: [canvas, canvas], startPoint: .top, endPoint: .bottom)
+    /// A flat paper layer on the ground, for the few things that need a panel.
+    static let plate = dynamic(light: UIColor.white.withAlphaComponent(0.3), dark: UIColor.white.withAlphaComponent(0.1))
+    /// Sunk wells: search fields, unselected chips, tracks.
+    static let fill = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.09), dark: UIColor(hex: paleHex).withAlphaComponent(0.12))
+    /// Thin rules between rows.
+    static let hairline = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.16), dark: UIColor(hex: paleHex).withAlphaComponent(0.22))
+    /// Edges, where one is still drawn.
+    static let rule = hairline
     static let ruleWidth: CGFloat = 1
-    /// The colour of a panel's soft shadow.
-    static let shadowInk = Color(hex: 0x1E2836)
+    /// Shadows are flat paper drops, in ink.
+    static let shadowInk = Color(hex: inkHex)
 
     // Text
-    static let ink = dynamic(light: UIColor(hex: inkHex), dark: .white)
-    static let inkSoft = dynamic(light: UIColor(hex: inkSoftHex), dark: UIColor.white.withAlphaComponent(0.92))
-    /// Text on a cobalt fill.
-    static let onTint = Color.white
+    static let ink = dynamic(light: UIColor(hex: inkHex), dark: UIColor(hex: paleHex))
+    /// Secondary text: 70% ink on light grounds, 88% paper on dark ones.
+    static let inkSoft = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.7), dark: UIColor(hex: paleHex).withAlphaComponent(0.88))
+    /// Text on a dark pill.
+    static let onTint = dynamic(light: UIColor(hex: paleHex), dark: UIColor(hex: inkHex))
 
-    // Roles. Text-safe on glass and steel (4.5:1 or better).
-    /// The one interactive colour: links, selection, the tab bar.
-    static let tint = Color(hex: 0x1F55E0)
-    /// The key panel and primary actions: cobalt to ocean blue. Both ends hold white text at
-    /// 4.5:1 or better.
-    static let keyGradient = LinearGradient(colors: [Color(hex: 0x2452E0), Color(hex: 0x0B6FB8)],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing)
+    // Roles
+    /// The one interactive colour: ink. Links read as ink with weight, not as blue.
+    static let tint = ink
+    /// Dark pills: the main action on a screen. Pale on dark grounds.
+    static let keyGradient = LinearGradient(colors: [ink, ink], startPoint: .top, endPoint: .bottom)
     /// Done, visited, balanced.
-    static let positive = Color(hex: 0x0A8061)
+    static let positive = dynamic(light: UIColor(hex: 0x00693F), dark: UIColor(hex: 0x45C886))
     /// Saved / want to try.
-    static let saved = Color(hex: 0x2A5FE8)
-    /// Problems and anything that needs attention, including the demo marker.
-    static let warning = Color(hex: 0xD11F3F)
+    static let saved = ink
+    /// Problems and anything that needs attention, including the demo marker. Text-safe on
+    /// every light ground.
+    static let warning = dynamic(light: UIColor(hex: 0x8A0C08), dark: UIColor(hex: 0xFF9A88))
 
     /// One colour per criterion, by position, so a criterion keeps its colour everywhere its
-    /// score appears. Colour is never the only cue: names and numbers sit beside it.
-    static let criterionColors: [Color] = {
-        let base = [coral, cobalt, amber, aqua, violet, pink]
-        return base + base.map { $0.opacity(0.6) }
-    }()
+    /// score appears: red, blue, amber, green, pink, violet, then round again. Brighter on dark
+    /// grounds. Colour is never the only cue: names and numbers sit beside it.
+    static let criterionColors: [Color] = [
+        dynamic(light: UIColor(hex: 0xE0301F), dark: UIColor(hex: 0xFF8A78)),
+        dynamic(light: UIColor(hex: 0x1F2FA8), dark: UIColor(hex: 0x7FB2FF)),
+        dynamic(light: UIColor(hex: 0xE39B00), dark: UIColor(hex: 0xFFD430)),
+        dynamic(light: UIColor(hex: 0x00693F), dark: UIColor(hex: 0x45C886)),
+        dynamic(light: UIColor(hex: 0xD6307A), dark: UIColor(hex: 0xFF8FB1)),
+        dynamic(light: UIColor(hex: 0x6B3FA0), dark: UIColor(hex: 0xC2A3FF)),
+    ]
 
     static func criterionColor(_ index: Int) -> Color {
         criterionColors[index % criterionColors.count]
     }
 
-    /// The glossy fill for a podium place: coral, cyan, cobalt; steel below that.
+    /// A missed point in a tally: the mark's place, in faint ink.
+    static let missedMark = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.2), dark: UIColor(hex: paleHex).withAlphaComponent(0.2))
+
+    /// The scoring sheet for criterion `index`: vermillion, cobalt, amber, green, magenta,
+    /// violet, then round again. The total sheet is aubergine.
+    static func sheet(_ index: Int?) -> Ground {
+        guard let index else { return .total }
+        return [Ground.food, .service, .value, .atmosphere, .magenta, .violet][index % 6]
+    }
+
+    /// Ranked places no longer stand on a podium: the rank is a big number on the ground.
+    /// Kept for callers; every rank is the same flat well.
     static func podium(_ rank: Int) -> LinearGradient {
-        let pair: (UInt32, UInt32) = switch rank {
-        case 1: (0xFF7A66, 0xF0402C)
-        case 2: (0x5FDCFF, 0x00B4F0)
-        case 3: (0x5B8CFF, 0x2F6BFF)
-        default: (0xEEF1F5, 0xD6DCE4)
-        }
-        return LinearGradient(colors: [Color(hex: pair.0), Color(hex: pair.1)], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [Color.clear, Color.clear], startPoint: .top, endPoint: .bottom)
     }
 
-    static func podiumGlow(_ rank: Int) -> Color {
-        switch rank {
-        case 1: coral
-        case 2: Color(hex: 0x00B4F0)
-        case 3: cobalt
-        default: shadowInk
-        }
-    }
+    static func podiumGlow(_ rank: Int) -> Color { .clear }
 
-    /// The text colour on a podium fill: white on coral and cobalt, deep navy on cyan.
-    static func onPodium(_ rank: Int) -> Color {
-        switch rank {
-        case 1, 3: .white
-        case 2: Color(hex: 0x06283A)
-        default: Color(hex: inkSoftHex)
-        }
-    }
+    static func onPodium(_ rank: Int) -> Color { ink }
 
-    /// Ink or white, whichever reads better on `color`.
+    /// Ink or paper, whichever reads better on `color`.
     static func text(on color: Color) -> Color {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
         func lin(_ c: CGFloat) -> CGFloat { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
         let luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-        return luminance > 0.25 ? Color(hex: inkHex) : .white
+        return luminance > 0.25 ? Color(hex: inkHex) : Color(hex: paleHex)
     }
 
-    static let cornerRadius: CGFloat = 24
+    static let cornerRadius: CGFloat = 22
     static let controlRadius: CGFloat = 16
     static let badgeRadius: CGFloat = 14
     static let spacing: CGFloat = 16
+    /// The side margin every screen's content keeps from the edge.
+    static let margin: CGFloat = 20
 
-    private static func dynamic(light: UIColor, dark: UIColor) -> Color {
+    fileprivate static func dynamic(light: UIColor, dark: UIColor) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+}
+
+/// A paper ground: the colour a screen or sheet sits on. Dark grounds run their content in the
+/// dark colour scheme so ink turns pale.
+enum Ground: Hashable {
+    /// A restaurant and everything about one visit.
+    case place
+    /// Discover and search.
+    case find
+    /// Rankings.
+    case rank
+    /// Friends and other people.
+    case friends
+    /// Profile, settings and ranking systems.
+    case profile
+    /// The map's paper.
+    case map
+    /// The total, sign in, and anything at night.
+    case total
+    /// Scoring sheets, one per criterion.
+    case food, service, value, atmosphere, magenta, violet
+
+    var hex: UInt32 {
+        switch self {
+        case .place: 0xB9A4FA
+        case .find: 0xFFB09E
+        case .rank: 0x9CC9FF
+        case .friends: 0x9EE6C0
+        case .profile: 0xFFB3D1
+        case .map: 0xFFF1D9
+        case .total: 0x24112A
+        case .food: 0xFF5A3A
+        case .service: 0x1F2FA8
+        case .value: 0xF9A800
+        case .atmosphere: 0x00693F
+        case .magenta: 0xB8226A
+        case .violet: 0x5B2A86
+        }
+    }
+
+    var color: Color { Color(hex: hex) }
+
+    /// Big quiet shapes on this ground: one shade off it.
+    var tone: Color {
+        switch self {
+        case .place: Color(hex: 0xC4B2FF)
+        case .find: Color(hex: 0xFFC3B5)
+        case .rank: Color(hex: 0xB5D8FF)
+        case .friends: Color(hex: 0xB9F0D4)
+        case .profile: Color(hex: 0xFF9EC4)
+        case .map: Color(hex: 0xF6E4C4)
+        case .total: Color(hex: 0x361C42)
+        case .food: Color(hex: 0xFF7A5E)
+        case .service: Color(hex: 0x3044C6)
+        case .value: Color(hex: 0xFFBE33)
+        case .atmosphere: Color(hex: 0x0B8553)
+        case .magenta: Color(hex: 0xC93A7C)
+        case .violet: Color(hex: 0x6B3A98)
+        }
+    }
+
+    var isDark: Bool {
+        switch self {
+        case .total, .service, .atmosphere, .magenta, .violet: true
+        default: false
+        }
+    }
+}
+
+private struct GroundKey: EnvironmentKey {
+    static let defaultValue: Ground = .place
+}
+
+extension EnvironmentValues {
+    /// The ground the current view sits on.
+    var ground: Ground {
+        get { self[GroundKey.self] }
+        set { self[GroundKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Puts this view on `ground`: fills behind it to the edges and tells everything inside
+    /// which ground it is on. A dark ground runs its content in the dark colour scheme.
+    func ground(_ ground: Ground) -> some View {
+        environment(\.ground, ground)
+            .environment(\.colorScheme, ground.isDark ? .dark : .light)
+            .background { ground.color.ignoresSafeArea().accessibilityHidden(true) }
     }
 }
 
@@ -159,75 +252,108 @@ extension UIColor {
     }
 }
 
+// MARK: - Type
+
+enum Bricolage {
+    /// The family as iOS registers it from the bundled variable font.
+    static let family = "Bricolage Grotesque"
+
+    /// Bricolage Grotesque at `size` and `weight` (200 to 800), scaled with Dynamic Type like
+    /// `style`. The variable font's optical size follows the point size.
+    static func uiFont(size: CGFloat, weight: CGFloat, relativeTo style: UIFont.TextStyle) -> UIFont {
+        let axes: [NSNumber: CGFloat] = [
+            NSNumber(value: 0x7767_6874): weight,                 // 'wght'
+            NSNumber(value: 0x6F70_737A): min(max(size, 12), 96), // 'opsz'
+        ]
+        let descriptor = UIFontDescriptor(fontAttributes: [
+            .family: family,
+            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): axes,
+        ])
+        let font = UIFont(descriptor: descriptor, size: size)
+        let base = font.familyName == family ? font : UIFont.systemFont(ofSize: size, weight: weight >= 700 ? .heavy : .semibold)
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: base)
+    }
+}
+
 extension Font {
-    /// Headings, names and scores, in San Francisco Rounded so every glyph matches the soft
-    /// shapes. Scales with Dynamic Type.
-    static func display(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
-        .system(style, design: .rounded, weight: weight)
+    /// Headings, names and scores, in Bricolage Grotesque. Scales with Dynamic Type.
+    static func display(_ style: Font.TextStyle, weight: Font.Weight = .heavy) -> Font {
+        let (size, uiStyle): (CGFloat, UIFont.TextStyle) = switch style {
+        case .largeTitle: (46, .largeTitle)
+        case .title: (30, .title1)
+        case .title2: (24, .title2)
+        case .title3: (20, .title3)
+        case .headline: (17, .headline)
+        case .subheadline: (15, .subheadline)
+        case .callout: (16, .callout)
+        case .footnote: (13, .footnote)
+        case .caption: (12, .caption1)
+        case .caption2: (11, .caption2)
+        default: (17, .body)
+        }
+        return Font(Bricolage.uiFont(size: size, weight: Self.axis(weight), relativeTo: uiStyle))
     }
 
-    static func display(size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+    /// Bricolage at a fixed design size, still scaled with Dynamic Type like `relativeTo`.
+    static func display(size: CGFloat, weight: Font.Weight = .heavy, relativeTo style: UIFont.TextStyle = .title1) -> Font {
+        Font(Bricolage.uiFont(size: size, weight: Self.axis(weight), relativeTo: style))
     }
 
     /// Small keys over data ("Ranked with", "System").
-    static let dataKey: Font = .system(.caption, design: .rounded, weight: .semibold)
+    static let dataKey: Font = .system(.caption, weight: .semibold)
+
+    private static func axis(_ weight: Font.Weight) -> CGFloat {
+        switch weight {
+        case .black, .heavy: 800
+        case .bold: 700
+        case .semibold: 640
+        case .medium: 560
+        case .regular: 480
+        default: 420
+        }
+    }
 }
 
 // MARK: - Surfaces and buttons
 
-/// Everything behind the content: calm steel, a touch lighter at the top.
+/// Everything behind the content: the ground the view sits on.
 struct AmbientBackground: View {
+    @Environment(\.ground) private var ground
+
     var body: some View {
-        Theme.canvasGradient
+        ground.color
             .ignoresSafeArea()
             .accessibilityHidden(true)
     }
 }
 
-/// The gloss on glass: a bright band over the top of the shape, fading by the middle.
+/// Paper has no gloss. Kept for callers; draws nothing.
 struct Gloss<S: Shape>: View {
     var shape: S
     var strength: Double = 0.5
 
-    var body: some View {
-        shape.fill(LinearGradient(stops: [.init(color: .white.opacity(strength), location: 0),
-                                          .init(color: .white.opacity(0), location: 0.55)],
-                                  startPoint: .top, endPoint: .bottom))
-            .allowsHitTesting(false)
-    }
+    var body: some View { Color.clear.allowsHitTesting(false) }
 }
 
 extension View {
-    /// A soft, diffuse shadow in `color`.
+    /// A flat paper drop below the view, in ink.
     func softShadow(_ color: Color = Theme.shadowInk, strength: Double = 1) -> some View {
-        shadow(color: color.opacity(0.12 * strength), radius: 22, x: 0, y: 10)
+        shadow(color: color.opacity(0.14 * min(strength, 1)), radius: 0, x: 0, y: 4)
     }
 
-    /// Liquid Glass, for the layer of controls that floats above the content. `tint` colours it
-    /// and `interactive` makes it respond to touch. Before iOS 26 it falls back to frosted
-    /// material with a gloss and a bright edge.
-    @ViewBuilder
+    /// Controls that float over content (map buttons, the toast): a flat pale paper pill with a
+    /// paper drop. `tint` fills it instead.
     func liquidGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
-        } else {
-            background(tint ?? .clear, in: shape)
-                .background { Gloss(shape: shape, strength: 0.45) }
-                .background(.ultraThinMaterial, in: shape)
-                .overlay { shape.strokeBorder(Theme.rule, lineWidth: 1) }
-                .softShadow()
-        }
+        background(tint ?? Theme.pale, in: shape)
+            .overlay { shape.strokeBorder(Theme.night.opacity(0.12), lineWidth: 1) }
+            .shadow(color: Theme.night.opacity(0.16), radius: 0, x: 0, y: 4)
     }
 
-    /// A glossy glass panel on the steel. `shadow` tints its soft shadow; nil drops it.
-    func plate<S: InsettableShape>(_ shape: S, fill: Color = Theme.plate, shadow: Color? = Theme.shadowInk,
+    /// A flat paper layer on the ground. `shadow` adds a paper drop; nil leaves it flat.
+    func plate<S: InsettableShape>(_ shape: S, fill: Color = Theme.plate, shadow: Color? = nil,
                                    distance: CGFloat = 0) -> some View {
         background(fill, in: shape)
-            .background { Gloss(shape: shape, strength: 0.6) }
-            .background(.ultraThinMaterial, in: shape)
-            .overlay { shape.strokeBorder(Theme.rule, lineWidth: Theme.ruleWidth) }
-            .shadow(color: (shadow ?? .clear).opacity(shadow == Theme.shadowInk ? 0.10 : 0.22), radius: 22, x: 0, y: 10)
+            .shadow(color: (shadow ?? .clear).opacity(shadow == nil ? 0 : 0.14), radius: 0, x: 0, y: 4)
     }
 
     /// Squishes on press and springs back, for anything tappable that isn't a Button style.
@@ -237,142 +363,123 @@ extension View {
     }
 }
 
-/// Lets neighbouring glass share one sampling region and flow into each other as they change.
+/// Kept for callers: groups its content, with no glass to share.
 struct GlassGroup<Content: View>: View {
     var spacing: CGFloat = 4
     @ViewBuilder var content: Content
 
-    var body: some View {
-        if #available(iOS 26, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
-    }
+    var body: some View { content }
 }
 
+/// A flat paper panel: a lighter layer of the ground, no edge, no shadow.
 struct CardModifier: ViewModifier {
     var padding: CGFloat = Theme.spacing
-    var shadow: Color? = Theme.shadowInk
+    var shadow: Color? = nil
 
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .plate(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous), shadow: shadow)
+            .plate(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous), shadow: nil)
     }
 }
 
-/// The key panel on a screen: a cobalt-to-ocean glass slab. Its contents render in the dark
-/// colour scheme, so the app's ink and surfaces turn white on it.
+/// The key block at the top of a screen. On paper it has no panel of its own: it lies on the
+/// ground like everything else, so the title and its actions lead the screen.
 struct HeroModifier: ViewModifier {
     var padding: CGFloat = 18
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         content
-            .environment(\.colorScheme, .dark)
-            .padding(padding)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { Gloss(shape: shape, strength: 0.16) }
-            .background(Theme.keyGradient, in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.4), lineWidth: 1) }
-            .shadow(color: Theme.cobalt.opacity(0.32), radius: 24, x: 0, y: 14)
     }
 }
 
 extension View {
-    /// A glass panel. Pass `shadow` to tint its glow (the podium does), or nil for none.
-    func card(padding: CGFloat = Theme.spacing, shadow: Color? = Theme.shadowInk) -> some View {
+    /// A flat paper panel. `shadow` is ignored: paper panels lie flat.
+    func card(padding: CGFloat = Theme.spacing, shadow: Color? = nil) -> some View {
         modifier(CardModifier(padding: padding, shadow: shadow))
     }
 
-    /// Standard screen background and list styling.
+    /// The screen's ground, from the environment.
     func screenBackground() -> some View {
         background(AmbientBackground())
     }
 
-    /// For sheets that stop short of full height. iOS 26 makes those glass as long as nothing
-    /// opaque covers them; earlier versions get the same background as a screen.
-    @ViewBuilder
+    /// Sheets sit on their own ground too, never on glass.
     func partialSheetBackground() -> some View {
-        if #available(iOS 26, *) {
-            scrollContentBackground(.hidden)
-        } else {
-            scrollContentBackground(.hidden).screenBackground()
-        }
+        scrollContentBackground(.hidden).screenBackground().presentationBackgroundGround()
     }
 
     func hero(padding: CGFloat = 18) -> some View {
         modifier(HeroModifier(padding: padding))
     }
 
-    /// A bar pinned under a scrolling screen. On iOS 26 it floats, and the content fades out
-    /// beneath it instead of stopping at an edge.
-    @ViewBuilder
+    /// A bar pinned under a scrolling screen, on the screen's ground.
     func floatingFooter<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
-        let bar = bar()
-        if #available(iOS 26, *) {
-            safeAreaBar(edge: .bottom, spacing: 0) { bar }
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0) { bar.background(.ultraThinMaterial) }
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            bar().background { AmbientBackground() }
         }
     }
 
-    /// Text input: a glass well with a bright edge.
+    /// Text input: a sunk well in the ground.
     func inputField() -> some View {
-        padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(Theme.plate, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1)
-            }
+        padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
     }
 }
 
-/// The cobalt gloss, for the one main action on a screen. On the key panel it turns to
-/// white glass with cobalt text, so it still stands out. Squishes on press.
+private struct PresentationGround: ViewModifier {
+    @Environment(\.ground) private var ground
+
+    func body(content: Content) -> some View {
+        content.presentationBackground(ground.color)
+    }
+}
+
+extension View {
+    /// The sheet's own background, in its ground, so iOS 26 doesn't turn it to glass.
+    func presentationBackgroundGround() -> some View {
+        modifier(PresentationGround())
+    }
+}
+
+/// The dark pill, for the one main action on a screen: ink with paper text. On a dark ground it
+/// turns to paper with ink text. Squishes on press.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = Capsule()
-        let onKey = colorScheme == .dark
         configuration.label
-            .font(.system(.headline, design: .rounded))
-            .foregroundStyle(isEnabled ? (onKey ? Theme.tint : Theme.onTint) : Theme.inkSoft)
+            .font(.headline)
+            .foregroundStyle(Theme.onTint)
             .frame(maxWidth: .infinity, minHeight: 28)
             .padding(.vertical, 13)
             .padding(.horizontal, 18)
             .contentShape(shape)
-            .background { Gloss(shape: shape, strength: onKey ? 0.2 : 0.4) }
-            .background {
-                if !isEnabled { shape.fill(Theme.fill) }
-                else if onKey { shape.fill(.white) }
-                else { shape.fill(Theme.keyGradient) }
-            }
-            .overlay { shape.strokeBorder(.white.opacity(0.45), lineWidth: 1) }
-            .shadow(color: (onKey ? Color.black : Theme.cobalt).opacity(isEnabled ? (onKey ? 0.15 : 0.35) : 0), radius: 14, x: 0, y: 8)
+            .background(Theme.ink.opacity(isEnabled ? 1 : 0.4), in: shape)
             .pressable(configuration.isPressed)
             .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, pressed in pressed }
     }
 }
 
-/// A glass capsule, for actions beside the primary one.
+/// A quiet pill sunk into the ground, for actions beside the primary one.
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var tint: Color = Theme.ink
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(isEnabled ? tint : Theme.inkSoft.opacity(0.7))
             .frame(maxWidth: .infinity, minHeight: 24)
             .padding(.vertical, 12)
             .padding(.horizontal, 14)
             .contentShape(Capsule())
-            .plate(Capsule())
+            .background(Theme.fill, in: Capsule())
             .pressable(configuration.isPressed)
     }
 }

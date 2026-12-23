@@ -18,6 +18,10 @@
 	<string>$(SUPABASE_ANON_KEY)</string>
 	<key>SupabaseProjectHost</key>
 	<string>$(SUPABASE_PROJECT_HOST)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>BricolageGrotesque.ttf</string>
+	</array>
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
 	<key>UILaunchScreen</key>

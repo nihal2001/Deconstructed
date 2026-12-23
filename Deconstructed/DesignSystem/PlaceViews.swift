@@ -33,12 +33,13 @@ struct SaveButton: View {
         AsyncButton {
             try await model.setSaved(place, saved: !isSaved)
         } label: {
+            // Saved is "on": the bookmark fills and the pen ring circles it.
             Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
                 .font(.title3)
-                .foregroundStyle(isSaved ? Theme.saved : Theme.ink)
+                .foregroundStyle(Theme.ink)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
-                .liquidGlass(Circle(), interactive: true)
+                .penRing(isSaved, inset: EdgeInsets(top: -2, leading: -2, bottom: -2, trailing: -2))
                 .symbolEffect(.bounce, value: isSaved)
         }
         .buttonStyle(.plain)

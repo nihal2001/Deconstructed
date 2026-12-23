@@ -1,118 +1,52 @@
 import SwiftUI
 
-// The rubric is the product, so these views are used everywhere a score appears. They are
+// The rubric is the product, so these views are used everywhere a score appears. Scores are tallies:
+// one hand-cut mark per point (see Tally.swift). They are
 // all driven by a `SystemVersion`; nothing here knows about any particular ranking system.
 
-/// The points earned, as glossy pills coloured by criterion and closed up, so the bar's length
-/// is the total and its colours say where it came from. Points not earned take no space.
-/// The pills spring in one after another when the bar appears or a score changes.
+/// A whole score as a tally strip: every criterion's marks in its colour, grouped, with missed
+/// points kept faint in their places, so the strip's length is the system and its colour is
+/// the score. Wraps onto a second line when a big system doesn't fit.
 struct ScoreBar: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var version: SystemVersion
     var scores: [UUID: Int]
+    /// Kept for callers; tally marks are one fixed size everywhere.
     var height: CGFloat = 12
-    @State private var shown = false
-
-    private var earned: [(id: Int, color: Color)] {
-        var result: [(id: Int, color: Color)] = []
-        for (index, criterion) in version.criteria.enumerated() {
-            for _ in 0..<min(max(scores[criterion.id] ?? 0, 0), max(criterion.maxPoints, 0)) {
-                result.append((id: result.count, color: Theme.criterionColor(index)))
-            }
-        }
-        return result
-    }
-
-    private var slots: Int { max(version.criteria.reduce(0) { $0 + max($1.maxPoints, 0) }, 1) }
 
     var body: some View {
-        let earned = earned
-        HStack(spacing: 3) {
-            ForEach(earned, id: \.id) { point in
-                Capsule()
-                    .fill(point.color)
-                    .overlay { Gloss(shape: Capsule(), strength: 0.45) }
-                    .frame(height: height)
-                    .frame(maxWidth: .infinity)
-                    .scaleEffect(x: shown || reduceMotion ? 1 : 0.05, y: shown || reduceMotion ? 1 : 0.4, anchor: .leading)
-                    .opacity(shown || reduceMotion ? 1 : 0)
-                    .animation(reduceMotion ? nil : Motion.fill(point.id), value: shown)
-            }
-            // Empty slots keep every point the same width, so lengths compare across rows.
-            ForEach(earned.count..<max(slots, earned.count), id: \.self) { _ in
-                Color.clear.frame(height: height).frame(maxWidth: .infinity)
+        FlowLayout(spacing: TallyMetrics.groupGap, lineSpacing: 4) {
+            ForEach(Array(version.criteria.enumerated()), id: \.element.id) { index, criterion in
+                TallyRow(points: scores[criterion.id], max: max(criterion.maxPoints, 0),
+                         color: Theme.criterionColor(index), slot: index)
             }
         }
-        .onAppear { shown = true }
         .animation(Motion.pop, value: scores)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ScoreText.spoken(version: version, scores: scores))
     }
 }
 
-/// The earned points bent into a ring, with the total in the middle: one glossy arc per
-/// criterion, as long as the points it earned, sweeping round when the ring appears. Points
-/// not earned leave the ring open.
+/// The total, set big in Bricolage with "/10" beside it. (It was once a ring; the name stays
+/// for its callers.) `diameter` sets the size of the number.
 struct ScoreRing: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var version: SystemVersion
     var scores: [UUID: Int]
     var total: Int?
     var diameter: CGFloat = 72
-    @State private var shown = false
-
-    private struct Arc: Identifiable {
-        var id: Int
-        var color: Color
-        var start: Double
-        var end: Double
-    }
-
-    private var arcs: [Arc] {
-        let slots = Double(max(version.criteria.reduce(0) { $0 + max($1.maxPoints, 0) }, 1))
-        var result: [Arc] = []
-        var cursor = 0.0
-        for (index, criterion) in version.criteria.enumerated() {
-            let earned = Double(min(max(scores[criterion.id] ?? 0, 0), max(criterion.maxPoints, 0)))
-            guard earned > 0 else { continue }
-            result.append(Arc(id: index, color: Theme.criterionColor(index),
-                              start: cursor / slots, end: (cursor + earned) / slots))
-            cursor += earned
-        }
-        return result
-    }
 
     var body: some View {
-        let lineWidth = diameter * 0.13
-        // Room for the round caps, so neighbouring arcs never overlap.
-        let gap = Double(lineWidth / (diameter * .pi)) * 1.3
-        ZStack {
-            Circle().stroke(Theme.fill.opacity(0.6), lineWidth: lineWidth * 0.35)
-            ForEach(Array(arcs.enumerated()), id: \.element.id) { order, arc in
-                let start = arc.start + gap / 2
-                let end = max(arc.end - gap / 2, start + 0.001)
-                let to = shown || reduceMotion ? end : start
-                ZStack {
-                    Circle().trim(from: start, to: to)
-                        .stroke(arc.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    // The gloss: a thin bright line along the arc.
-                    Circle().trim(from: start, to: to)
-                        .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: lineWidth * 0.28, lineCap: .round))
-                        .padding(-lineWidth * 0.18)
-                }
-                .rotationEffect(.degrees(-90))
-                .animation(reduceMotion ? nil : .spring(duration: 0.7, bounce: 0.35).delay(Double(order) * 0.12), value: shown)
-            }
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text(total.map(String.init) ?? "–")
-                .font(.display(size: diameter * 0.40, weight: .heavy))
+                .font(.display(size: diameter * 0.78, weight: .heavy, relativeTo: .largeTitle))
                 .foregroundStyle(Theme.ink)
                 .contentTransition(.numericText())
                 .minimumScaleFactor(0.6)
+            Text("/\(RankingRules.totalPoints)")
+                .font(.system(size: max(13, diameter * 0.22), weight: .medium))
+                .foregroundStyle(Theme.inkSoft)
         }
-        .padding(lineWidth / 2)
-        .frame(width: diameter, height: diameter)
-        .onAppear { shown = true }
-        .animation(.snappy, value: scores)
+        .lineLimit(1)
+        .animation(.snappy, value: total)
         .accessibilityHidden(true) // the badge beside it carries the spoken score
     }
 }
@@ -195,7 +129,7 @@ struct BreakdownList: View {
         VStack(alignment: .leading, spacing: showsDescriptions ? 14 : 8) {
             ForEach(Array(version.criteria.enumerated()), id: \.element.id) { index, criterion in
                 BreakdownRow(criterion: criterion, score: scores[criterion.id],
-                             color: Theme.criterionColor(index), showsDescription: showsDescriptions)
+                             color: Theme.criterionColor(index), showsDescription: showsDescriptions, slot: index)
             }
         }
     }
@@ -206,30 +140,51 @@ struct BreakdownRow: View {
     var score: Int?
     var color: Color
     var showsDescription = true
+    /// The criterion's place in its system, so its marks keep their shape.
+    var slot: Int = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle().fill(color).frame(width: 9, height: 9).accessibilityHidden(true)
-                Text(criterion.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                if let level = score.flatMap(criterion.level(for:)), !level.label.isBlank {
-                    Text(level.label).font(.subheadline).foregroundStyle(Theme.inkSoft).lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(criterion.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                        .frame(minWidth: 96, alignment: .leading)
+                    TallyRow(points: score, max: criterion.maxPoints, color: color, slot: slot)
+                    levelLabel
+                    Spacer(minLength: 8)
+                    points
                 }
-                Spacer(minLength: 8)
-                Text(score.map { "\($0)/\(criterion.maxPoints)" } ?? "–/\(criterion.maxPoints)")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(score == nil ? Theme.inkSoft : Theme.ink)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(criterion.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                        levelLabel
+                        Spacer(minLength: 8)
+                        points
+                    }
+                    TallyRow(points: score, max: criterion.maxPoints, color: color, slot: slot)
+                }
             }
             if showsDescription {
                 Text(score.flatMap(criterion.level(for:))?.detail ?? "Not scored yet.")
                     .font(.footnote)
                     .foregroundStyle(Theme.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 17)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
+    }
+
+    @ViewBuilder private var levelLabel: some View {
+        if let level = score.flatMap(criterion.level(for:)), !level.label.isBlank {
+            Text(level.label).font(.subheadline).foregroundStyle(Theme.inkSoft).lineLimit(1)
+        }
+    }
+
+    private var points: some View {
+        Text(score.map(String.init) ?? "–")
+            .font(.display(.title3, weight: .bold))
+            .foregroundStyle(score == nil ? Theme.inkSoft : Theme.ink)
     }
 
     private var spoken: String {
@@ -356,10 +311,8 @@ struct CommunityScoreCard: View {
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(Theme.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        ProgressView(value: min(item.average, Double(item.criterion.maxPoints)),
-                                     total: Double(item.criterion.maxPoints))
-                            .tint(Theme.criterionColor(index))
-                            .frame(maxWidth: 110)
+                        TallyRow(points: Int(min(item.average, Double(item.criterion.maxPoints)).rounded()),
+                                 max: item.criterion.maxPoints, color: Theme.criterionColor(index), slot: index)
                         Text("\(item.average.formatted(.number.precision(.fractionLength(1))))/\(item.criterion.maxPoints)")
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(Theme.inkSoft)
@@ -372,57 +325,35 @@ struct CommunityScoreCard: View {
         }
         .padding(Theme.spacing)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // A quieter sunk well, so it never reads as your own score.
-        .background(Theme.fill.opacity(0.7), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.rule, lineWidth: 1)
-        }
+        // A sunk well, so it never reads as your own score.
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Community score, \(score.systemName) version \(score.versionNumber): \(score.formattedAverage) out of 10 from \(score.userCount) \(score.userCount == 1 ? "person" : "people")\(score.isLimited ? ". Limited ratings." : "")")
     }
 }
 
-/// "Food 5 · Service 2 · Value 2 · Atmosphere 1" as a coloured allocation strip.
+/// "Food 5 · Service 2 · Value 2 · Atmosphere 1": the system's ten points as one tally strip,
+/// every mark filled in its criterion's colour, with the names below.
 struct AllocationStrip: View {
-    @Environment(\.colorScheme) private var colorScheme
     var criteria: [Criterion]
     /// Turn off only where the names and points are printed right beside the strip.
     var showsLegend = true
 
-    /// Cobalt and violet all but vanish on the key panel, so there each piece gets a white edge.
-    private var edge: Double { colorScheme == .dark ? 0.8 : 0 }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { proxy in
-                let total = max(criteria.reduce(0) { $0 + max($1.maxPoints, 0) }, RankingRules.totalPoints)
-                HStack(spacing: 2) {
-                    ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
-                        Capsule()
-                            .fill(Theme.criterionColor(index))
-                            .overlay { Gloss(shape: Capsule(), strength: 0.4) }
-                            .overlay { Capsule().strokeBorder(.white.opacity(edge), lineWidth: 1) }
-                            .frame(width: max(0, proxy.size.width * CGFloat(criterion.maxPoints) / CGFloat(total) - 2))
-                    }
-                    Spacer(minLength: 0)
+            FlowLayout(spacing: TallyMetrics.groupGap, lineSpacing: 4) {
+                ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
+                    TallyRow(points: criterion.maxPoints, max: max(criterion.maxPoints, 0),
+                             color: Theme.criterionColor(index), slot: index)
                 }
             }
-            .frame(height: 10)
             .accessibilityHidden(true)
 
             if showsLegend {
-                FlowLayout(spacing: 12, lineSpacing: 6) {
-                    ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
-                        HStack(spacing: 5) {
-                            Circle().fill(Theme.criterionColor(index))
-                                .overlay { Circle().strokeBorder(.white.opacity(edge), lineWidth: 1) }
-                                .frame(width: 8, height: 8)
-                            Text("\(criterion.name.isBlank ? "Unnamed" : criterion.name) \(criterion.maxPoints)")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(Theme.ink)
-                        }
-                    }
-                }
+                Text(criteria.map { "\($0.name.isBlank ? "Unnamed" : $0.name) \($0.maxPoints)" }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .ignore)
