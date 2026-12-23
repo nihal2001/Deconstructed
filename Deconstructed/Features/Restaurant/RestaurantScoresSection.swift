@@ -16,6 +16,8 @@ struct RestaurantScoresSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("Scores")
+                .padding(.bottom, 12)
             if let visit, let revision = visit.activeRevision {
                 scored(visit, revision)
             } else {

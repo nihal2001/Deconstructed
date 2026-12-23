@@ -10,23 +10,27 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                RowDivider(inset: 0)
-                VisibilityChoices().ruled()
-                NavigationLink(value: Route.rankingSystems) {
-                    SettingsRow(title: "Ranking systems", detail: model.defaultSystem?.name ?? "")
+                group("Reviews") {
+                    VisibilityChoices().ruled()
+                    NavigationLink(value: Route.rankingSystems) {
+                        SettingsRow(title: "Ranking systems", detail: model.defaultSystem?.name ?? "")
+                    }
+                    .ruled()
                 }
-                .ruled()
-                people
-                NavigationLink(value: ProfileDestination.legal) {
-                    SettingsRow(title: "About and attributions")
+                group("People") { people }
+                group("Help") {
+                    NavigationLink(value: ProfileDestination.legal) {
+                        SettingsRow(title: "About and attributions")
+                    }
+                    .ruled()
                 }
-                .ruled()
                 testing
-                account.padding(.top, 36)
+                group("Account") { account }
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Theme.margin)
-            .padding(.vertical, Theme.spacing)
+            .padding(.top, 4)
+            .padding(.bottom, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Settings")
@@ -34,6 +38,20 @@ struct SettingsView: View {
     }
 
     // MARK: Sections
+
+    /// A small cut-paper head over a run of ruled rows. It is a heading for VoiceOver's rotor.
+    private func group<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.display(.headline, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 24)
+                .padding(.bottom, 8)
+            RowDivider(inset: 0)
+            rows()
+        }
+    }
 
     @ViewBuilder
     private var people: some View {
@@ -51,12 +69,16 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var testing: some View {
-        if model.isDemo { demoToolsLink.ruled() }
         #if DEBUG
-        NavigationLink(value: ProfileDestination.usage) {
-            SettingsRow(title: "Search usage", detail: "\(model.environment.monitor.todayTotal) today")
+        group("Testing") {
+            if model.isDemo { demoToolsLink.ruled() }
+            NavigationLink(value: ProfileDestination.usage) {
+                SettingsRow(title: "Search usage", detail: "\(model.environment.monitor.todayTotal) today")
+            }
+            .ruled()
         }
-        .ruled()
+        #else
+        if model.isDemo { group("Testing") { demoToolsLink.ruled() } }
         #endif
     }
 
@@ -71,7 +93,6 @@ struct SettingsView: View {
 
     private var account: some View {
         VStack(spacing: 0) {
-            RowDivider(inset: 0)
             Button { confirmSignOut = true } label: {
                 SettingsRow(title: "Sign out", trailingSymbol: nil)
             }
@@ -329,8 +350,13 @@ struct UsageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.spacing) {
                 if model.isDemo {
-                    Label("Demo mode: these are simulated requests. Nothing is sent to Google and nothing is billed.", systemImage: "theatermasks")
-                        .font(.footnote).foregroundStyle(Theme.warning)
+                    Label {
+                        Text("Demo mode: these are simulated requests. Nothing is sent to Google and nothing is billed.")
+                            .foregroundStyle(Theme.ink)
+                    } icon: {
+                        Image(systemName: "theatermasks").foregroundStyle(Theme.warning)
+                    }
+                    .font(.footnote)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle("Today", detail: "\(monitor.todayTotal) of \(monitor.limits.perDay) allowed on this device")

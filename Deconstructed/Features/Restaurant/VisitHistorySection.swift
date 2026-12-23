@@ -75,12 +75,14 @@ private struct VisitHistoryRow: View {
                         .lineLimit(2)
                 }
                 if countsInRankings {
+                    // Ink words on the lilac, with the green only in the mark.
                     HStack(spacing: 4) {
-                        Image(systemName: "checkmark").imageScale(.small).accessibilityHidden(true)
-                        Text("Counts in your rankings")
+                        Image(systemName: "checkmark").imageScale(.small)
+                            .foregroundStyle(Theme.positive)
+                            .accessibilityHidden(true)
+                        Text("Counts in your rankings").foregroundStyle(Theme.ink)
                     }
-                    .font(.footnote)
-                    .foregroundStyle(Theme.positive)
+                    .font(.footnote.weight(.semibold))
                 }
             }
             .multilineTextAlignment(.leading)

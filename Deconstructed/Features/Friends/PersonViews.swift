@@ -77,6 +77,7 @@ struct FollowButton: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var user: UserProfile
     var isFollowing: Bool
     var prominence: Prominence = .row
@@ -103,7 +104,10 @@ struct FollowButton: View {
         }
         .font(isLarge ? .headline : .subheadline.weight(.semibold))
         .lineLimit(1)
-        .fixedSize()
+        // At accessibility sizes the word may be wider than the screen, so it shrinks to fit
+        // what it is given rather than running off the edge.
+        .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.6 : 1)
+        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
         .padding(.horizontal, isLarge ? 20 : 16)
         .frame(minHeight: isLarge ? 42 : 36)
         .background { Capsule().fill(isFollowing ? Color.clear : Theme.ink) }

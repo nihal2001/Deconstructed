@@ -41,9 +41,12 @@ struct DisclosureRow: View {
 
 struct MissingDescriptionLabel: View {
     var body: some View {
-        Label("Needs a description", systemImage: "exclamationmark.circle")
-            .font(.footnote)
-            .foregroundStyle(Theme.warning)
+        Label {
+            Text("Needs a description").foregroundStyle(Theme.ink)
+        } icon: {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.warning)
+        }
+        .font(.footnote)
     }
 }
 
@@ -315,11 +318,10 @@ struct CriterionEditRow: View {
     private var status: some View {
         if let problem {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
-                Text(problem)
+                Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.warning).accessibilityHidden(true)
+                Text(problem).foregroundStyle(Theme.ink)
             }
             .font(.footnote)
-            .foregroundStyle(Theme.warning)
         } else {
             Text("All scores described").font(.footnote).foregroundStyle(Theme.inkSoft)
         }

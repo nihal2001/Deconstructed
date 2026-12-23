@@ -146,8 +146,12 @@ struct EditProfileSheet: View {
     }
 
     private func problem(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.circle")
-            .font(.footnote).foregroundStyle(Theme.warning)
+        Label {
+            Text(text).foregroundStyle(Theme.ink)
+        } icon: {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.warning)
+        }
+        .font(.footnote)
     }
 
     // MARK: Actions

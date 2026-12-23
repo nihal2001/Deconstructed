@@ -5,8 +5,8 @@ struct StepSegment: Identifiable {
     var id: Int
     /// Read by VoiceOver: "Food, 4 of 5".
     var spoken: String
-    /// The name printed under a criterion's points. Steps that aren't criteria show only their
-    /// symbol.
+    /// The word printed under the step's points or symbol: a criterion's name, or "Visit",
+    /// "Notes" and "Review" for the other steps.
     var word = ""
     var symbol = "circle"
     /// Set for a criterion: the points chosen so far.
@@ -24,7 +24,7 @@ struct StepProgressHeader: View {
 
     @Environment(\.ground) private var ground
 
-    /// Past this many criteria the names no longer fit under the points.
+    /// Past this many criteria the words no longer fit under the steps.
     private static let wordLimit = 4
 
     private var showsWords: Bool {
@@ -34,9 +34,10 @@ struct StepProgressHeader: View {
     var body: some View {
         HStack(spacing: 0) {
             arrow("chevron.left", label: "Previous step", to: current - 1)
+            // Every column shares the width and is tappable edge to edge, so there are no dead
+            // gaps between the steps.
             HStack(alignment: .top, spacing: 0) {
                 ForEach(segments) { segment in
-                    if segment.id > 0 { Spacer(minLength: 0) }
                     Button { go(segment.id) } label: { column(segment) }
                         .buttonStyle(.squish)
                         .accessibilityLabel("\(segment.spoken), step \(segment.id + 1) of \(segments.count)")
@@ -46,7 +47,7 @@ struct StepProgressHeader: View {
             arrow("chevron.right", label: "Next step", to: current + 1)
         }
         // A navigation strip: it stays short so the slides keep their room at large text sizes.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .animation(Motion.pop, value: current)
     }
 
@@ -57,7 +58,7 @@ struct StepProgressHeader: View {
             Image(systemName: symbol)
                 .font(.headline)
                 .foregroundStyle(Theme.ink)
-                .frame(width: 40, height: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.squish)
@@ -75,7 +76,7 @@ struct StepProgressHeader: View {
                 .frame(width: 34, height: 34)
                 .penRing(isCurrent, stain: ground.isDark ? ground.tone : Theme.pale,
                          inset: EdgeInsets(top: 3, leading: 3, bottom: 3, trailing: 3))
-            if segment.isCriterion, showsWords {
+            if showsWords, !segment.word.isEmpty {
                 Text(segment.word)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Theme.ink)
@@ -83,10 +84,13 @@ struct StepProgressHeader: View {
                     // than break in the middle.
                     .lineLimit(segment.word.contains(" ") ? 2 : 1)
                     .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)
+                    // The strip allows larger sizes for its numbers and symbols than its
+                    // narrow columns have room for in words.
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
         }
-        .frame(minWidth: segment.isCriterion ? 44 : 36, minHeight: 44, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .top)
         .contentShape(Rectangle())
     }
 
@@ -129,7 +133,8 @@ struct RunningTotalLabel: View {
 /// with every description in full, and scrolls only when text is too large for any of them.
 struct CriterionScorePicker: View {
     var criterion: Criterion
-    /// "1 of 4 · up to 5 points", read with the title.
+    /// "1 of 4 · up to 5 points", shown under the name in the roomier layouts and always read
+    /// with it.
     var caption: String
     @Binding var selection: Int?
     var onPick: () -> Void = {}
@@ -170,6 +175,10 @@ struct CriterionScorePicker: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         heading(showsGuidance: true)
+                        rows(.compact)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        heading(showsGuidance: true, showsCaption: false)
                         rows(.compact)
                     }
                     VStack(alignment: .leading, spacing: 6) {
@@ -231,25 +240,41 @@ struct CriterionScorePicker: View {
         onPick()
     }
 
-    /// The criterion's name, big, with its guidance beside it when it is short enough and
-    /// below it when not, over a rule.
-    private func heading(showsGuidance: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// The criterion's name, big, over its step caption, with its guidance beside it when it
+    /// is short enough and below it when not, over a rule. The tighter layouts leave out the
+    /// caption and the guidance; VoiceOver hears the caption with the name either way.
+    private func heading(showsGuidance: Bool, showsCaption: Bool? = nil) -> some View {
+        let showsCaption = showsCaption ?? showsGuidance
+        return VStack(alignment: .leading, spacing: 8) {
             if showsGuidance, !criterion.guidance.isBlank {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        title
+                        titleBlock(showsCaption: showsCaption)
                         guidance.fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        title
+                        titleBlock(showsCaption: showsCaption)
                         guidance.fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } else {
-                title
+                titleBlock(showsCaption: showsCaption)
             }
             RowDivider(inset: 0)
+        }
+    }
+
+    private func titleBlock(showsCaption: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title
+            if showsCaption, !caption.isEmpty {
+                Text(caption)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.inkSoft)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityHidden(true) // the title already speaks it
+            }
         }
     }
 

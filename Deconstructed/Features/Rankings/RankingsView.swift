@@ -292,7 +292,8 @@ struct RankingsView: View {
         let showsSystem = scope == .allSystems
         // Only places the app knows can be opened, so only those get a row (and a rule).
         let rows = entries.compactMap { entry in model.restaurants[entry.restaurantID].map { (entry, $0) } }
-        return VStack(alignment: .leading, spacing: 0) {
+        // Lazy, so each row's photo loads only as it scrolls into view.
+        return LazyVStack(alignment: .leading, spacing: 0) {
             // Ranks restart inside a filter, so that is said here. An unfiltered list needs no caption.
             if isFiltered {
                 Text(countLine(shown: entries.count, of: total))
@@ -300,11 +301,13 @@ struct RankingsView: View {
                     .padding(.top, 4)
             }
             ForEach(Array(rows.enumerated()), id: \.element.0.id) { index, row in
-                if index > 0 { RowDivider(inset: 0) }
-                NavigationLink(value: Route.restaurant(placeID: row.1.providerPlaceID)) {
-                    RankedRow(entry: row.0, showsSystem: showsSystem)
+                VStack(alignment: .leading, spacing: 0) {
+                    if index > 0 { RowDivider(inset: 0) }
+                    NavigationLink(value: Route.restaurant(placeID: row.1.providerPlaceID)) {
+                        RankedRow(entry: row.0, showsSystem: showsSystem)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -399,7 +402,7 @@ struct RankedRow: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .center, spacing: 12) {
                         rank
-                        if let photo { OwnVisitPhoto(photo: photo).frame(width: 64, height: 64) }
+                        if let photo { OwnVisitPhoto(photo: photo, points: 64).frame(width: 64, height: 64) }
                         Spacer(minLength: 8)
                         total
                     }
@@ -408,7 +411,7 @@ struct RankedRow: View {
             } else {
                 HStack(alignment: .center, spacing: 12) {
                     rank
-                    if let photo { OwnVisitPhoto(photo: photo).frame(width: 76, height: 76) }
+                    if let photo { OwnVisitPhoto(photo: photo, points: 76).frame(width: 76, height: 76) }
                     details(place: place, systemName: systemName)
                     total
                 }

@@ -51,6 +51,11 @@ struct FriendsView: View {
             .toolbar(.hidden, for: .navigationBar)
             .appRoutes()
             .navigationDestination(for: FindPeopleDestination.self) { _ in FindPeopleView().clearsFloatingBar() }
+            .onChange(of: model.tabToReset, initial: true) { _, tab in
+                guard tab == .friends else { return }
+                path = NavigationPath()
+                model.tabToReset = nil
+            }
             .confirmationDialog("Remove \(followerToRemove?.displayName ?? "this person") as a follower?",
                                 isPresented: $confirmRemove, titleVisibility: .visible, presenting: followerToRemove) { follower in
                 AsyncButton("Remove", role: .destructive) { try await remove(follower) }
@@ -83,9 +88,14 @@ struct FriendsView: View {
                            actionTitle: "Find people", action: findPeople)
                     .padding(.top, 8)
             } else {
-                ForEach(Array(feed.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 { RowDivider(inset: 0) }
-                    FeedCard(item: item)
+                // Lazy, so each card's photo loads only as it scrolls into view.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(feed.enumerated()), id: \.element.id) { index, item in
+                        VStack(alignment: .leading, spacing: 0) {
+                            if index > 0 { RowDivider(inset: 0) }
+                            FeedCard(item: item)
+                        }
+                    }
                 }
                 RowDivider(inset: 0)
                 Text("You only see reviews people have made public or shared with followers.")

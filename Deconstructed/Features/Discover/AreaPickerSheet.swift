@@ -69,7 +69,14 @@ struct AreaPickerSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             field
             if let errorMessage {
-                Text(errorMessage).font(.footnote).foregroundStyle(Theme.warning)
+                // Ink text with the warning colour on the symbol only: coloured text is too faint on paper.
+                Label {
+                    Text(errorMessage).foregroundStyle(Theme.ink)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote)
             }
             if !text.isBlank {
                 VStack(spacing: 0) {

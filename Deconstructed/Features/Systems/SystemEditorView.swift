@@ -209,11 +209,15 @@ struct SystemEditorView: View {
         return Group {
             if focus != nil || isLarge {
                 // While typing, or at the largest sizes, one line leaves the form room.
-                Text("\(allocated) of \(RankingRules.totalPoints) points · \(pointsStatus)")
-                    .font(.display(.headline, weight: .bold))
-                    .foregroundStyle(isBalanced ? Theme.ink : Theme.warning)
-                    .contentTransition(.numericText())
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: isBalanced ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(isBalanced ? Theme.positive : Theme.warning)
+                    Text("\(allocated) of \(RankingRules.totalPoints) points · \(pointsStatus)")
+                        .foregroundStyle(Theme.ink)
+                        .contentTransition(.numericText())
+                }
+                .font(.display(.headline, weight: .bold))
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 fullSummary(allocated: allocated, isBalanced: isBalanced, dish: dish)
             }
@@ -230,9 +234,13 @@ struct SystemEditorView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) { totalNumber(allocated); totalUnit }
                     VStack(alignment: .leading, spacing: 0) { totalNumber(allocated); totalUnit }
                 }
-                Label(pointsStatus, systemImage: isBalanced ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isBalanced ? Theme.positive : Theme.warning)
+                Label {
+                    Text(pointsStatus).foregroundStyle(Theme.ink)
+                } icon: {
+                    Image(systemName: isBalanced ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(isBalanced ? Theme.positive : Theme.warning)
+                }
+                .font(.subheadline.weight(.semibold))
                 if !draft.criteria.isEmpty {
                     AllocationTally(criteria: draft.criteria)
                 }

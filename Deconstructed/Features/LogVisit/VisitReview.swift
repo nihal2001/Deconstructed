@@ -214,15 +214,12 @@ private struct ReviewCriterionRow: View {
                 name.frame(width: nameColumn, alignment: .leading)
                 TallyRow(points: score, max: criterion.maxPoints, color: Theme.criterionColor(index), slot: index)
                     .frame(width: tallyColumn, alignment: .leading)
-                Text(level)
-                    .font(.subheadline)
-                    .foregroundStyle(score == nil ? Theme.warning : Theme.inkSoft)
-                    .lineLimit(1)
+                levelText
             }
             Spacer(minLength: 4)
             Text(score.map(String.init) ?? "–")
                 .font(.display(.title3, weight: .bold).monospacedDigit())
-                .foregroundStyle(score == nil ? Theme.warning : Theme.ink)
+                .foregroundStyle(Theme.ink)
                 .fixedSize()
             if showsChevron {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
@@ -240,6 +237,27 @@ private struct ReviewCriterionRow: View {
             .foregroundStyle(Theme.ink)
             .lineLimit(isCompact ? 1 : 2)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The level chosen, softer. "Not scored" stands out in ink with a warning mark, since
+    /// coloured words are hard to read on the sheets.
+    @ViewBuilder
+    private var levelText: some View {
+        if score == nil {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.circle.fill").imageScale(.small)
+                    .foregroundStyle(Theme.warning)
+                    .accessibilityHidden(true)
+                Text(level).fontWeight(.semibold).foregroundStyle(Theme.ink)
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+        } else {
+            Text(level)
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkSoft)
+                .lineLimit(1)
+        }
     }
 
     private var level: String {

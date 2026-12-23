@@ -268,22 +268,13 @@ struct LogVisitView: View {
     /// The place's own dish, or nil when nothing fits its cuisine.
     private var dishKey: String? { Dish.key(cuisine: place.cuisine, name: place.name ?? "") }
 
-    /// The slide's paper. A scoring sheet carries a quiet silhouette of the place's dish, one
-    /// shade off the paper, cut off by the bottom corner, behind everything.
+    /// The slide's paper. (The quiet dish silhouette that sat in a scoring sheet's corner is
+    /// left out: the paged TabView ends above the bottom safe area and cut it off there.)
     private func slideBackground(_ step: Step) -> some View {
-        let ground = ground(for: step)
-        return ZStack(alignment: .bottomTrailing) {
-            ground.color
-            if isCriterion(step), let dishKey {
-                DishArt(key: dishKey, tint: ground.tone)
-                    .frame(width: 260, height: 260)
-                    .offset(x: 96, y: 84)
-            }
-        }
-        .clipped()
-        .ignoresSafeArea(edges: .bottom)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        ground(for: step).color
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// A slide's name, big, over its caption.
@@ -338,7 +329,7 @@ struct LogVisitView: View {
         steps.enumerated().map { index, step in
             switch step {
             case .visit:
-                return StepSegment(id: index, spoken: "Visit", symbol: "calendar")
+                return StepSegment(id: index, spoken: "Visit", word: "Visit", symbol: "calendar")
             case .criterion(let c):
                 let criterion = criteria[c]
                 let score = scores[criterion.id]
@@ -347,9 +338,9 @@ struct LogVisitView: View {
                     spoken: "\(criterion.name), " + (score.map { "\($0) of \(criterion.maxPoints)" } ?? "not scored"),
                     word: criterion.name, isCriterion: true, points: score)
             case .details:
-                return StepSegment(id: index, spoken: "Notes and photos", symbol: "square.and.pencil")
+                return StepSegment(id: index, spoken: "Notes and photos", word: "Notes", symbol: "square.and.pencil")
             case .summary:
-                return StepSegment(id: index, spoken: "Review", symbol: "checkmark")
+                return StepSegment(id: index, spoken: "Review", word: "Review", symbol: "checkmark")
             }
         }
     }
@@ -916,7 +907,10 @@ struct LogVisitView: View {
     /// The place, so no slide has to repeat it. VoiceOver also hears what the sheet is for.
     private var placeTitle: some View {
         HStack(spacing: 6) {
-            Text(place.name ?? "Restaurant").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
+            // A long name wraps rather than being cut off.
+            Text(place.name ?? "Restaurant").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             if place.isDemo { DemoBadge() }
         }
         .accessibilityElement(children: .ignore)

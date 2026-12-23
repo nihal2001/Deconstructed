@@ -157,6 +157,12 @@ struct MapScreen: View {
             .toolbar(.hidden, for: .navigationBar)
             .appRoutes()
             .sheet(isPresented: $showAreaPicker) { AreaPickerSheet(ground: .map) }
+            // Tapping the Map tab again comes back to the map itself, as the system tab bar did.
+            .onChange(of: model.tabToReset, initial: true) { _, tab in
+                guard tab == .map else { return }
+                path = NavigationPath()
+                model.tabToReset = nil
+            }
             .task(id: pinSourceKey) { await resolveCoordinates() }
             .onAppear(perform: setInitialCamera)
             .onChange(of: location.searchOrigin) { _, origin in

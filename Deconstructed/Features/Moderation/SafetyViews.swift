@@ -281,8 +281,13 @@ struct ModerationQueueView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.spacing) {
                 if model.isDemo {
-                    Label("Demo mode: anyone can moderate here, so you can try the queue. Report something, then come back.", systemImage: "theatermasks")
-                        .font(.footnote).foregroundStyle(Theme.warning)
+                    Label {
+                        Text("Demo mode: anyone can moderate here, so you can try the queue. Report something, then come back.")
+                            .foregroundStyle(Theme.ink)
+                    } icon: {
+                        Image(systemName: "theatermasks").foregroundStyle(Theme.warning)
+                    }
+                    .font(.footnote)
                 }
                 if let reports {
                     if reports.isEmpty {

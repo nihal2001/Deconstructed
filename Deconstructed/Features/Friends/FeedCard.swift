@@ -140,7 +140,8 @@ struct FeedVisitBlock: View {
         if isLargeText {
             VStack(alignment: .leading, spacing: 12) {
                 if let photo {
-                    OwnVisitPhoto(photo: photo, cornerRadius: Theme.cornerRadius)
+                    // The whole width of the screen.
+                    OwnVisitPhoto(photo: photo, cornerRadius: Theme.cornerRadius, points: 380)
                         .aspectRatio(4 / 3, contentMode: .fit)
                         .frame(maxWidth: .infinity)
                 }
@@ -148,7 +149,8 @@ struct FeedVisitBlock: View {
             }
         } else if let photo {
             HStack(alignment: .top, spacing: 14) {
-                OwnVisitPhoto(photo: photo, cornerRadius: Theme.cornerRadius)
+                // Half the width, at 0.9 wide to 1 tall: about 190pt at its tallest.
+                OwnVisitPhoto(photo: photo, cornerRadius: Theme.cornerRadius, points: 190)
                     .aspectRatio(0.9, contentMode: .fit)
                     .frame(maxWidth: .infinity)
                 score(text)
@@ -286,7 +288,7 @@ struct VisitRowBlock: View {
             if isLargeText {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .center, spacing: 12) {
-                        if let photo { OwnVisitPhoto(photo: photo).frame(width: 64, height: 64) }
+                        if let photo { OwnVisitPhoto(photo: photo, points: 64).frame(width: 64, height: 64) }
                         Spacer(minLength: 8)
                         total(text)
                     }
@@ -294,7 +296,7 @@ struct VisitRowBlock: View {
                 }
             } else {
                 HStack(alignment: .center, spacing: 12) {
-                    if let photo { OwnVisitPhoto(photo: photo).frame(width: 72, height: 72) }
+                    if let photo { OwnVisitPhoto(photo: photo, points: 72).frame(width: 72, height: 72) }
                     details(text)
                     total(text)
                 }

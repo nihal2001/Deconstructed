@@ -14,9 +14,10 @@ struct ProfileView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showEdit = false
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let profile = model.profile { header(profile) }
@@ -36,8 +37,13 @@ struct ProfileView: View {
             .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // Hidden from sight only: VoiceOver still lands on the "Profile" heading.
                 ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    Color.clear
+                        .frame(width: 120, height: 30)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Profile")
+                        .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink(value: ProfileDestination.settings) {
@@ -47,6 +53,11 @@ struct ProfileView: View {
             }
             .appRoutes()
             .navigationDestination(for: ProfileDestination.self) { screen($0).clearsFloatingBar() }
+            .onChange(of: model.tabToReset, initial: true) { _, tab in
+                guard tab == .profile else { return }
+                path = NavigationPath()
+                model.tabToReset = nil
+            }
             .sheet(isPresented: $showEdit) {
                 if let profile = model.profile { EditProfileSheet(profile: profile) }
             }
@@ -107,6 +118,7 @@ struct ProfileView: View {
                 .underline(true, color: Theme.ink)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 4)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.squish)

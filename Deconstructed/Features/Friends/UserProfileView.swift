@@ -71,13 +71,20 @@ struct UserProfileView: View {
     // MARK: Who they are
 
     /// A big avatar with the follow state beside it, then the name set big and the handle.
+    /// When large text leaves no room beside the avatar, the follow control goes under it.
     private var header: some View {
         let showsFollow = !isMe && (isFollowing != nil || errorMessage == nil)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                Avatar(profile: user, size: 88)
-                Spacer(minLength: 0)
-                if showsFollow { followButton }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    Avatar(profile: user, size: 88)
+                    Spacer(minLength: 0)
+                    if showsFollow { followButton }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Avatar(profile: user, size: 88)
+                    if showsFollow { followButton }
+                }
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(user.displayName)
@@ -123,16 +130,20 @@ struct UserProfileView: View {
                 Text(emptyMessage).font(.subheadline).foregroundStyle(Theme.inkSoft)
                     .padding(.vertical, 8)
             } else {
-                ForEach(months(of: visits)) { month in
-                    VStack(alignment: .leading, spacing: 0) {
+                // Lazy, and flat: each month's title and each visit is its own row, so photos
+                // load only as their visits scroll into view, not a month at a time.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(months(of: visits)) { month in
                         Text(month.title)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(Theme.inkSoft)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.top, 10)
                         ForEach(Array(month.visits.enumerated()), id: \.element.id) { index, visit in
-                            if index > 0 { RowDivider(inset: 0) }
-                            visitRow(visit)
+                            VStack(alignment: .leading, spacing: 0) {
+                                if index > 0 { RowDivider(inset: 0) }
+                                visitRow(visit)
+                            }
                         }
                     }
                 }

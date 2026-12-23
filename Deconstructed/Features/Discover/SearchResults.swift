@@ -269,7 +269,7 @@ struct SearchResults: View {
 
 /// A search result: what it is, where, how far, and whether you've been. Shows what the search
 /// already returned, so opening it costs nothing more. A place you've scored shows its tally and
-/// total; any other says "Not scored" beside the bookmark.
+/// total; any other says "Not scored". Every row ends with the bookmark.
 struct PlaceRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -284,17 +284,15 @@ struct PlaceRow: View {
         let rating = PlaceScore.latest(in: model, placeID: place.placeID)
         let isLarge = typeSize.isAccessibilitySize
         let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-        // The link and the bookmark sit side by side, so each is its own target. A scored place
-        // keeps its bookmark only while it is saved, so it can still be taken off the list.
+        // The link and the bookmark sit side by side, so each is its own target. Every place
+        // keeps its bookmark, scored or not, so any of them can go on Want to try from here.
         layout {
             NavigationLink(value: Route.restaurant(placeID: place.placeID)) {
                 details(rating, isLarge: isLarge)
             }
             .buttonStyle(.plain)
-            if rating == nil || model.isSaved(placeID: place.placeID) {
-                SaveButton(place: place)
-                    .padding(.trailing, isLarge ? 0 : -6)
-            }
+            SaveButton(place: place)
+                .padding(.trailing, isLarge ? 0 : -6)
         }
         .padding(.vertical, 14)
         .accessibilityElement(children: .contain)

@@ -62,9 +62,12 @@ struct CriterionEditorView: View {
                     .inputField()
                     .accessibilityLabel("Criterion name")
                 if let nameProblem {
-                    Label(nameProblem, systemImage: "exclamationmark.circle")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.warning)
+                    Label {
+                        Text(nameProblem).foregroundStyle(Theme.ink)
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.warning)
+                    }
+                    .font(.footnote)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -87,11 +90,18 @@ struct CriterionEditorView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Maximum points").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
                 TallyRow(points: criterion.maxPoints, max: criterion.maxPoints, color: color, slot: slot)
-                Text(pointsLeft == 0 ? "All \(RankingRules.totalPoints) points are given out"
-                     : pointsLeft > 0 ? "\(pointsLeft) left in this system"
-                     : "\(-pointsLeft) over")
-                    .font(.footnote)
-                    .foregroundStyle(pointsLeft == 0 ? Theme.inkSoft : Theme.warning)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if pointsLeft != 0 {
+                        Image(systemName: "exclamationmark.circle")
+                            .foregroundStyle(Theme.warning)
+                            .accessibilityHidden(true)
+                    }
+                    Text(pointsLeft == 0 ? "All \(RankingRules.totalPoints) points are given out"
+                         : pointsLeft > 0 ? "\(pointsLeft) left in this system"
+                         : "\(-pointsLeft) over")
+                        .foregroundStyle(pointsLeft == 0 ? Theme.inkSoft : Theme.ink)
+                }
+                .font(.footnote)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             PointsControl(name: criterion.name, points: criterion.maxPoints, onChange: setMaximum)
@@ -105,16 +115,19 @@ struct CriterionEditorView: View {
 
     private var reviewNotice: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("The maximum changed", systemImage: "exclamationmark.triangle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.warning)
+            Label {
+                Text("The maximum changed").foregroundStyle(Theme.ink)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+            }
+            .font(.subheadline.weight(.semibold))
             Text("A score of 2 means something different out of \(criterion.maxPoints) than it did before. Read through each description below and adjust it, then confirm.")
                 .font(.footnote)
                 .foregroundStyle(Theme.ink)
             Button("I've reviewed these descriptions") {
                 withAnimation(.snappy) { criterion.needsLevelReview = false }
             }
-            .buttonStyle(SecondaryButtonStyle(tint: Theme.warning))
+            .buttonStyle(.secondary)
             .disabled(!missing.isEmpty)
             if !missing.isEmpty {
                 Text("Describe every score first.").font(.caption).foregroundStyle(Theme.inkSoft)

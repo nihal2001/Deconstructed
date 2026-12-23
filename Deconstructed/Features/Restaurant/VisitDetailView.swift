@@ -225,9 +225,12 @@ struct VisitDetailView: View {
     @ViewBuilder
     private func breakdown(_ revision: RatingRevision) -> some View {
         if let version = model.version(revision.versionID) {
-            criteriaRows(version: version, scores: revision.scores, showsDescriptions: true)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("How it adds up")
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("How it adds up")
+                criteriaRows(version: version, scores: revision.scores, showsDescriptions: true)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("How it adds up")
         }
     }
 
