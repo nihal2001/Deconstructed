@@ -164,8 +164,7 @@ struct SearchResults: View {
         }
         .padding(Theme.spacing)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // A notice, sunk into the ground like the error banner.
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        .paperSheet()
     }
 
     // MARK: Filters
@@ -173,9 +172,9 @@ struct SearchResults: View {
     @ViewBuilder
     private var chipRow: some View {
         if typeSize.isAccessibilitySize {
-            FlowLayout(spacing: 8, lineSpacing: 2) { chips }
+            FlowLayout(spacing: 8, lineSpacing: 2) { chips }.environment(\.chipPaper, Theme.pale)
         } else {
-            ChipRow { chips }
+            ChipRow { chips }.environment(\.chipPaper, Theme.pale)
         }
     }
 
@@ -244,18 +243,18 @@ struct SearchResults: View {
     private func list(_ places: [Place]) -> some View {
         let names = Dictionary(results.compactMap(\.name).map { ($0, 1) }, uniquingKeysWith: +)
         let originName = discovery.resultAreaLabel.map(AreaName.inSentence) ?? "the middle of the map"
-        // Plain rows on the ground, each under a thin rule.
         return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(places) { place in
-                RowDivider(inset: 0)
                 PlaceRow(place: place, origin: discovery.resultOrigin, originName: originName,
                          // Branches of a chain share a name, so only the address tells them apart.
                          showsAddress: names[place.name ?? "", default: 0] > 1)
+                RowDivider(inset: 0)
             }
-            RowDivider(inset: 0)
             ProviderAttribution(isDemo: places.first?.isDemo ?? model.isDemo)
-                .padding(.top, 12)
+                .padding(.vertical, 12)
         }
+        .padding(.horizontal, 14)
+        .paperSheet()
     }
 
     private var nothingFound: some View {
@@ -299,12 +298,16 @@ struct PlaceRow: View {
     }
 
     private func details(_ rating: RatingRevision?, isLarge: Bool) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            if !isLarge, let photo = PlaceScore.photo(in: model, placeID: place.placeID) {
-                VisitPhotoTile(photo: photo, size: 76)
+        let photo = isLarge ? nil : PlaceScore.photo(in: model, placeID: place.placeID)
+        // Beside a photo the badge goes under the name, which needs the whole line.
+        let title = photo == nil ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+        return HStack(alignment: .center, spacing: 12) {
+            if let photo {
+                VisitPhotoTile(photo: photo, size: 56)
             }
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                title {
                     PlaceName(place.name ?? "Restaurant", sizes: [20, 17], relativeTo: .title3)
                     if place.isDemo { DemoBadge() }
                 }
@@ -313,7 +316,8 @@ struct PlaceRow: View {
                     Text(facts.joined(separator: " · "))
                         .font(.subheadline)
                         .foregroundStyle(Theme.inkSoft)
-                        .lineLimit(isLarge ? nil : 1)
+                        .lineLimit(isLarge ? nil : 2) // the distance comes last, and must show
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(self.facts(width: .wide, from: originName).joined(separator: ", "))
                 }
                 if showsAddress, let address = place.address {

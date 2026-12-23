@@ -109,7 +109,7 @@ struct DiscoverLanding: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(Theme.pale, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                .paperSheet()
             }
         }
     }
@@ -123,24 +123,14 @@ private struct CuisineTiles: View {
     var onSelect: (String) -> Void
     var onMore: () -> Void
 
-    private static let papers: [UInt32] = [0x9CC9FF, 0xFFD430, 0x9EE6C0, 0xFFF4E2, 0xC4B2FF, 0xFF8A6B]
-
-    /// The first cuisine for each drawn dish, so every tile has a picture and none repeats.
-    private var cuisines: [(name: String, dish: String)] {
-        var seen = Set<String>()
-        return CuisineChips.cuisines(isDemo: model.isDemo).compactMap { name in
-            Dish.key(cuisine: name).flatMap { seen.insert($0).inserted ? (name, $0) : nil }
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle("Cuisines", actionTitle: "More", action: onMore)
             let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 3)
             LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(Array(cuisines.enumerated()), id: \.element.name) { index, cuisine in
+                ForEach(CuisinePaper.tiles(isDemo: model.isDemo), id: \.name) { cuisine in
                     Button { onSelect(cuisine.name) } label: {
-                        tile(cuisine.name, dish: cuisine.dish, paper: Color(hex: Self.papers[index % Self.papers.count]))
+                        tile(cuisine.name, dish: cuisine.dish, paper: Color(hex: cuisine.paper))
                     }
                     .buttonStyle(.squish)
                     .accessibilityLabel(cuisine.name)
@@ -171,5 +161,40 @@ private struct CuisineTiles: View {
 
     private var hint: String {
         model.location.searchAreaLabel.map { "Searches near \(AreaName.inSentence($0))" } ?? "Asks for an area first"
+    }
+}
+
+/// The paper each cuisine is cut from, the same on its tile and on its chip.
+enum CuisinePaper {
+    private static let papers: [UInt32] = [0x9CC9FF, 0xFFD430, 0x9EE6C0, Theme.paleHex, 0xC4B2FF, 0xFF8A6B]
+
+    /// The first cuisine for each drawn dish, so every tile has a picture and none repeats.
+    static func tiles(isDemo: Bool) -> [(name: String, dish: String, paper: UInt32)] {
+        var seen = Set<String>()
+        let drawn = CuisineChips.cuisines(isDemo: isDemo).compactMap { name in
+            Dish.key(cuisine: name).flatMap { seen.insert($0).inserted ? (name, $0) : nil }
+        }
+        return drawn.enumerated().map { ($1.0, $1.1, papers[$0 % papers.count]) }
+    }
+
+    /// Every cuisine with its paper. One without a tile takes the next colour its neighbours
+    /// don't have, never the coral, which is too close to Discover's ground for a small chip.
+    static func all(isDemo: Bool) -> [(name: String, paper: UInt32)] {
+        let names = CuisineChips.cuisines(isDemo: isDemo)
+        let tiled = Dictionary(uniqueKeysWithValues: tiles(isDemo: isDemo).map { ($0.name, $0.paper) })
+        let spare = Array(papers.dropLast())
+        var turn = 0
+        var result: [(name: String, paper: UInt32)] = []
+        for (index, name) in names.enumerated() {
+            var paper = tiled[name]
+            if paper == nil {
+                let next = index + 1 < names.count ? tiled[names[index + 1]] : nil
+                while spare[turn % spare.count] == result.last?.paper || spare[turn % spare.count] == next { turn += 1 }
+                paper = spare[turn % spare.count]
+                turn += 1
+            }
+            result.append((name, paper ?? Theme.paleHex))
+        }
+        return result
     }
 }

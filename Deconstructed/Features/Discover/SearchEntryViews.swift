@@ -36,7 +36,10 @@ struct AreaLine: View {
     var body: some View {
         let location = model.location
         Button(action: onChange) {
+            // Outlined in ink, like the area on the landing.
             ChipLabel(text: text, symbol: location.areaSymbol, trailingSymbol: "chevron.down")
+                .environment(\.chipPaper, .clear)
+                .overlay { Capsule().strokeBorder(Theme.ink, lineWidth: 1.5).padding(.vertical, 3) }
         }
         .buttonStyle(.squish)
         .accessibilityLabel("Search area, \(location.originLabel)")
@@ -59,13 +62,13 @@ struct RecentSearchList: View {
         if !discovery.recentSearches.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle("Recent searches", actionTitle: "Clear", action: discovery.clearRecentSearches)
-                // Plain rows on the ground, each under a thin rule.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(discovery.recentSearches, id: \.self) { text in
-                        RowDivider(inset: 0)
+                        if text != discovery.recentSearches.first { RowDivider().padding(.trailing, 14) }
                         row(text)
                     }
                 }
+                .paperSheet()
             }
         }
     }
@@ -83,6 +86,7 @@ struct RecentSearchList: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .padding(.vertical, 8)
+                .padding(.leading, 14)
                 .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
@@ -98,7 +102,6 @@ struct RecentSearchList: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.trailing, -12) // the cross lines up with the edge, its target still whole
             .accessibilityLabel("Remove \(text) from recent searches")
         }
     }
@@ -125,9 +128,10 @@ struct CuisineChips: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title, detail: detail)
             FlowLayout(spacing: 8, lineSpacing: 2) {
-                ForEach(Self.cuisines(isDemo: model.isDemo), id: \.self) { cuisine in
-                    Button { onSelect(cuisine) } label: { ChipLabel(text: cuisine) }
+                ForEach(CuisinePaper.all(isDemo: model.isDemo), id: \.name) { cuisine in
+                    Button { onSelect(cuisine.name) } label: { ChipLabel(text: cuisine.name) }
                         .buttonStyle(.squish)
+                        .environment(\.chipPaper, Color(hex: cuisine.paper))
                         .accessibilityHint("Searches for this cuisine")
                 }
             }
@@ -154,27 +158,30 @@ struct TypedSearchCard: View {
     private var typed: String { discovery.query.trimmed }
 
     var body: some View {
-        // Rows lie on the ground, split by thin rules, like every other list.
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             searchRow
-            ForEach(suggestions) { suggestion in
-                RowDivider(inset: 0)
-                row(suggestion)
-            }
             if let first = suggestions.first {
-                RowDivider(inset: 0)
-                ProviderAttribution(isDemo: first.isDemo)
-                    .padding(.vertical, 10)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(suggestions) { suggestion in
+                        row(suggestion)
+                        RowDivider(inset: 0)
+                    }
+                    ProviderAttribution(isDemo: first.isDemo)
+                        .padding(.vertical, 10)
+                }
+                .padding(.horizontal, 14)
+                .paperSheet()
             } else if discovery.suggestedQuery == typed, !discovery.isSuggesting {
-                RowDivider(inset: 0)
                 Text("No restaurant names match. Search to look at cuisines and areas too.")
                     .font(.footnote)
                     .foregroundStyle(Theme.inkSoft)
-                    .padding(.vertical, 14)
+                    .padding(14)
+                    .paperSheet()
             }
         }
     }
 
+    /// The main action while typing, so it's the one dark thing here.
     private var searchRow: some View {
         Button(action: onSearch) {
             HStack(spacing: 12) {
@@ -182,17 +189,20 @@ struct TypedSearchCard: View {
                 Text(searchTitle).lineLimit(3).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if discovery.isSuggesting {
-                    ProgressView().accessibilityLabel("Looking for matching names")
+                    ProgressView().tint(Theme.onTint).accessibilityLabel("Looking for matching names")
                 }
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.tint)
+            .foregroundStyle(Theme.onTint)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minHeight: 48)
-            .contentShape(Rectangle())
+            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.squish)
         .disabled(openingID != nil)
+        .opacity(openingID == nil ? 1 : 0.4)
     }
 
     private var searchTitle: String {

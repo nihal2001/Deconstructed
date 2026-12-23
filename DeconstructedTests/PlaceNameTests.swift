@@ -96,6 +96,27 @@ final class PlaceNameTests: XCTestCase {
         }
     }
 
+    /// The tightest search result: a photo, a total and the bookmark all share the row.
+    func testAResultWithAPhotoKeepsWordsWhole() async throws {
+        let name = "Smokestack Dumpling Almanac"
+        let (model, visit) = try await feed(named: name)
+        let place = try XCTUnwrap(model.place(for: visit.restaurantID))
+        let version = try XCTUnwrap(model.systems[StarterSystems.fineDining].flatMap(model.currentVersion(of:)))
+        let scores = Dictionary(uniqueKeysWithValues: version.criteria.map { ($0.id, $0.maxPoints) })
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).jpegData(withCompressionQuality: 0.8) {
+            UIColor.orange.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        }
+        _ = try await model.saveVisit(existing: nil, place: place, details: VisitDetails(),
+                                      rating: RatingInput(versionID: version.id, scores: scores, complete: true), newPhotos: [photo])
+        XCTAssertNotNil(PlaceScore.photo(in: model, placeID: place.placeID))
+        let image = try await render(PlaceRow(place: place, originName: "").padding(.horizontal, 18), model: model, width: 375)
+        let seen = try words(in: image).split(separator: " ")
+        for word in name.split(separator: " ") {
+            XCTAssertTrue(seen.contains(word), "\(word): \(seen.joined(separator: " "))")
+        }
+    }
+
     func testNamesBreakOnlyWhereALineCan() {
         XCTAssertEqual(PlaceName.pieces(of: "Olive & Thistle"), ["Olive", "&", "Thistle"])
         XCTAssertEqual(PlaceName.pieces(of: "寿司銀座"), ["寿", "司", "銀", "座"])

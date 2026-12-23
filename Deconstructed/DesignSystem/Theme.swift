@@ -408,6 +408,12 @@ extension View {
         modifier(CardModifier(padding: padding, shadow: shadow))
     }
 
+    /// A sheet of pale paper on the ground, so a list reads as one thing and stands clear of it.
+    func paperSheet() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.pale, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+    }
+
     /// The screen's ground, from the environment.
     func screenBackground() -> some View {
         background(AmbientBackground())

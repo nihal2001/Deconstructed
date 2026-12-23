@@ -49,6 +49,7 @@ struct ChipLabel: View {
     /// Shown after the text: "chevron.down" on a chip that opens a menu.
     var trailingSymbol: String?
     var isOn = false
+    @Environment(\.chipPaper) private var paper
 
     var body: some View {
         HStack(spacing: 5) {
@@ -60,12 +61,24 @@ struct ChipLabel: View {
         .foregroundStyle(Theme.ink)
         .padding(.horizontal, 14)
         .frame(minHeight: 38)
-        .background { Capsule().fill(isOn ? Color.clear : Theme.fill) }
+        .background { Capsule().fill(isOn ? Color.clear : paper ?? Theme.fill) }
         .penRing(isOn, inset: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 10), stretch: true)
         .animation(Motion.pop, value: isOn)
         // A 38pt capsule in a 44pt target.
         .padding(.vertical, 3)
         .contentShape(Rectangle())
+    }
+}
+
+private struct ChipPaperKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+extension EnvironmentValues {
+    /// The paper chips are cut from. Nil sinks them into the ground, for the quieter ones.
+    var chipPaper: Color? {
+        get { self[ChipPaperKey.self] }
+        set { self[ChipPaperKey.self] = newValue }
     }
 }
 
