@@ -78,9 +78,7 @@ private struct DraftRow: View {
         layout {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(model.displayName(for: visit.restaurantID))
-                        .font(.display(.headline, weight: .bold))
-                        .foregroundStyle(Theme.ink)
+                    PlaceName(model.displayName(for: visit.restaurantID), sizes: [17, 15], relativeTo: .headline)
                         .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
                     if place?.isDemo == true { DemoBadge() }
                 }

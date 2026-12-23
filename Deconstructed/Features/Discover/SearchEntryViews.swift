@@ -77,7 +77,8 @@ struct RecentSearchList: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "clock").foregroundStyle(Theme.inkSoft).accessibilityHidden(true)
-                    Text(text).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(text).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 .font(.subheadline.weight(.semibold))
@@ -207,10 +208,7 @@ struct TypedSearchCard: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(suggestion.title)
-                            .font(.display(.headline, weight: .bold))
-                            .foregroundStyle(Theme.ink)
-                            .lineLimit(2)
+                        PlaceName(suggestion.title, sizes: [17, 15], relativeTo: .headline)
                         if suggestion.isDemo { DemoBadge() }
                     }
                     if let subtitle = suggestion.subtitle {

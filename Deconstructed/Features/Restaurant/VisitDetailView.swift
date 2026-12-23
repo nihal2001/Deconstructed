@@ -137,6 +137,7 @@ struct VisitDetailView: View {
                             .font(.callout)
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         if place?.isDemo == true { DemoBadge() }
                         Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.inkSoft)
                     }

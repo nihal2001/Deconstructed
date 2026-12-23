@@ -84,6 +84,8 @@ final class RecordingPlacesProvider: PlacesProvider {
     private(set) var nearbySearches = 0
     private(set) var detailRequests: [(placeID: String, level: PlaceDetailLevel, session: UUID?)] = []
     var failure: PlacesError?
+    /// Given to every place asked for by ID, in place of its demo name.
+    var name: String?
 
     var totalRequests: Int { autocompleteQueries.count + textSearches.count + nearbySearches + detailRequests.count }
 
@@ -111,7 +113,9 @@ final class RecordingPlacesProvider: PlacesProvider {
     func details(placeID: String, level: PlaceDetailLevel, session: PlacesSession?) async throws -> Place {
         detailRequests.append((placeID, level, session?.id))
         if let failure { throw failure }
-        return try await base.details(placeID: placeID, level: level, session: session)
+        var place = try await base.details(placeID: placeID, level: level, session: session)
+        if let name { place.name = name }
+        return place
     }
 }
 

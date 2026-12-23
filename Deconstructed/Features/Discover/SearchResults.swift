@@ -305,10 +305,7 @@ struct PlaceRow: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(place.name ?? "Restaurant")
-                        .font(.display(.title3, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(isLarge ? nil : 2)
+                    PlaceName(place.name ?? "Restaurant", sizes: [20, 17], relativeTo: .title3)
                     if place.isDemo { DemoBadge() }
                 }
                 let facts = facts(width: .abbreviated)
@@ -396,6 +393,7 @@ struct PlaceTally: View {
 /// VoiceOver: the tally beside it says the same.
 struct PlaceTotal: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     var revision: RatingRevision
     var alignment: HorizontalAlignment = .trailing
     var size: CGFloat = 38
@@ -410,10 +408,15 @@ struct PlaceTotal: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Theme.inkSoft)
             }
-            Text(model.systemName(revision.systemID))
-                .font(.caption)
-                .foregroundStyle(Theme.inkSoft)
-                .lineLimit(1)
+            // A long system name wraps here, so it can't take the restaurant name's room. At
+            // accessibility sizes the total has a line of its own.
+            CappedWidth(width: typeSize.isAccessibilitySize ? 280 : 92) {
+                Text(model.systemName(revision.systemID))
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSoft)
+                    .multilineTextAlignment(alignment == .leading ? .leading : .trailing)
+                    .lineLimit(3)
+            }
         }
         .fixedSize()
         .accessibilityHidden(true)

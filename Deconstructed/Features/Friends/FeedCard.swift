@@ -124,6 +124,8 @@ struct FeedVisitBlock: View {
                         placeLines(text)
                         note(lines: 6)
                     }
+                    // The lines keep their own heights instead of sharing out the row's.
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 8) // the name's cap height meets the big number's
                     .frame(maxWidth: .infinity, alignment: .leading)
                     score(text)
@@ -278,10 +280,8 @@ struct FeedVisitBlock: View {
             let title = isHalf ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
             title {
-                Text(model.displayName(for: visit.restaurantID))
-                    .font(.display(.title2, weight: .bold))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(isLargeText ? nil : isHalf ? 4 : 2)
+                PlaceName(model.displayName(for: visit.restaurantID), sizes: [24, 20, 17], relativeTo: .title2,
+                          lines: isHalf ? 3 : 2)
                     .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
                 if text.place?.isDemo == true { DemoBadge() }
             }
@@ -334,10 +334,7 @@ struct VisitRowBlock: View {
     private func details(_ text: VisitText) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(model.displayName(for: visit.restaurantID))
-                    .font(.display(.title3, weight: .bold))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(isLargeText ? nil : 2)
+                PlaceName(model.displayName(for: visit.restaurantID), sizes: [20, 17], relativeTo: .title3)
                     .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
                 if text.place?.isDemo == true { DemoBadge() }
             }
@@ -364,6 +361,7 @@ struct VisitRowBlock: View {
                 Text(attribution).font(.caption).foregroundStyle(Theme.inkSoft)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

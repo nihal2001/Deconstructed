@@ -448,10 +448,7 @@ struct RankedRow: View {
     private func details(place: Place?, systemName: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(model.displayName(for: entry.restaurantID))
-                    .font(.display(.title3, weight: .bold))
-                    .foregroundStyle(Theme.ink)
-                    .multilineTextAlignment(.leading)
+                PlaceName(model.displayName(for: entry.restaurantID), sizes: [20, 17], relativeTo: .title3)
                 if place?.isDemo == true { DemoBadge() }
             }
             if !detail.isEmpty {

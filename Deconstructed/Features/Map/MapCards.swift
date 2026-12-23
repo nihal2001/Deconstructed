@@ -110,10 +110,8 @@ struct MapPreviewCard: View {
 
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(place?.name ?? (isLoading ? "Restaurant name" : "Name unavailable"))
-                .font(.display(.title3))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+            PlaceName(place?.name ?? (isLoading ? "Restaurant name" : "Name unavailable"),
+                      sizes: [20, 17], weight: .heavy, relativeTo: .title3)
                 .redacted(reason: isLoading ? .placeholder : [])
                 .accessibilityLabel(place?.name ?? (isLoading ? "Loading restaurant" : "Name unavailable"))
             if place?.isDemo == true { DemoBadge() }

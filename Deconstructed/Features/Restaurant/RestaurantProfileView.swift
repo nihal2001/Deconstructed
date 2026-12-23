@@ -57,10 +57,7 @@ struct RestaurantProfileView: View {
     /// The name, big, with the place's dish cut out top-right and running off the edge.
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(place?.name ?? "Restaurant")
-                .font(.display(.largeTitle))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
+            PlaceName(place?.name ?? "Restaurant", sizes: [46, 38, 30], weight: .heavy, relativeTo: .largeTitle, lines: 4)
                 .redacted(reason: model.isLoadingName(placeID: placeID) ? .placeholder : [])
                 .accessibilityAddTraits(.isHeader)
             if place?.isDemo == true { DemoBadge() }

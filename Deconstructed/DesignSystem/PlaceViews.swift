@@ -69,9 +69,7 @@ struct SavedRestaurantRow: View {
         row {
             VStack(alignment: .leading, spacing: 3) {
                 title {
-                    Text(model.displayName(for: restaurantID))
-                        .font(.display(.headline))
-                        .foregroundStyle(Theme.ink)
+                    PlaceName(model.displayName(for: restaurantID), sizes: [17, 15], weight: .heavy, relativeTo: .headline)
                         .redacted(reason: model.isLoadingName(of: restaurantID) ? .placeholder : [])
                     if place?.isDemo == true { DemoBadge() }
                 }

@@ -907,10 +907,7 @@ struct LogVisitView: View {
     /// The place, so no slide has to repeat it. VoiceOver also hears what the sheet is for.
     private var placeTitle: some View {
         HStack(spacing: 6) {
-            // A long name wraps rather than being cut off.
-            Text(place.name ?? "Restaurant").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            PlaceName(place.name ?? "Restaurant", sizes: [17, 15], relativeTo: .headline)
             if place.isDemo { DemoBadge() }
         }
         .accessibilityElement(children: .ignore)
