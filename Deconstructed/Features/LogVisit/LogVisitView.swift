@@ -5,14 +5,17 @@ import SwiftUI
 ///
 /// One question per slide, swiped or advanced through, with nothing that scrolls vertically:
 /// the visit (date and system), one slide per criterion, notes and photos, then a summary to
-/// submit from. Picking a score moves straight on, so a visit takes one tap per criterion
-/// plus three more: start, skip or continue past details, submit.
+/// check and submit from. Picking a score moves straight on, so a visit takes one tap per
+/// criterion plus three more: start, review, submit. A score fixed from the summary goes
+/// straight back to it.
 ///
 /// Scores can only be entered through the criteria of the chosen system. There is no field
 /// for an overall number anywhere in this flow.
 struct LogVisitView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let place: Place
     let existing: Visit?
@@ -35,6 +38,21 @@ struct LogVisitView: View {
         case notes, dish, spend
     }
 
+    /// A system waiting for the person to agree to clear their scores.
+    private struct PendingSwitch {
+        var system: RankingSystem
+        var advances: Bool
+    }
+
+    /// What the form held when it opened, to tell whether closing would lose anything.
+    private struct Baseline {
+        var details: VisitDetails
+        var versionID: UUID?
+        var scores: [UUID: Int]
+    }
+
+    private static let photoLimit = 6
+
     @State private var mode: Mode
     @State private var step: Step = .visit
     @State private var advance: Task<Void, Never>?
@@ -42,19 +60,31 @@ struct LogVisitView: View {
     /// the paged TabView where it is while its selection has already moved on, so slides
     /// ignore touches until the move finishes.
     @State private var isMoving = false
+    @State private var unlock: Task<Void, Never>?
+    /// The slide opened from the summary to change something. Its answer leads back there;
+    /// moving anywhere else forgets it.
+    @State private var fixing: Step?
     @State private var details: VisitDetails
     @State private var versionID: UUID?
     @State private var scores: [UUID: Int]
     @State private var dishDraft = ""
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var newPhotos: [Data] = []
+    /// Picked photos that haven't arrived yet. Saving waits for them, so none are left behind.
+    @State private var loadingPhotos = 0
     @State private var removedPhotoIDs: Set<UUID> = []
     @State private var showSystemPicker = false
-    @State private var pendingSystem: RankingSystem?
+    /// The systems offered as chips. Held so they don't change places when one is chosen.
+    @State private var chipSystemIDs: [UUID] = []
+    @State private var pendingSwitch: PendingSwitch?
     @State private var confirmDelete = false
+    @State private var confirmClose = false
+    @State private var confirmDiscardDraft = false
     @State private var isSaving = false
+    /// The visit as stored by a save that then failed part way, so trying again updates it.
+    @State private var stored: Visit?
     @State private var errorMessage: String?
-    @State private var didSetDefaults = false
+    @State private var baseline: Baseline?
     @FocusState private var focus: Field?
 
     init(place: Place, existing: Visit?) {
@@ -91,29 +121,34 @@ struct LogVisitView: View {
         criteria.firstIndex { scores[$0.id] == nil }.map(Step.criterion) ?? .details
     }
 
-    private var missing: [(index: Int, criterion: Criterion)] {
-        criteria.enumerated().filter { scores[$0.element.id] == nil }.map { ($0.offset, $0.element) }
-    }
-
     private var keptPhotos: [VisitPhoto] {
-        (existing?.photos ?? []).filter { !removedPhotoIDs.contains($0.id) }
+        ((stored ?? existing)?.photos ?? []).filter { !removedPhotoIDs.contains($0.id) }
+    }
+    private var photoCount: Int { keptPhotos.count + newPhotos.count + loadingPhotos }
+    /// While saving or waiting for photos, nothing can be submitted.
+    private var isBusy: Bool { isSaving || loadingPhotos > 0 }
+
+    /// Whether closing now would lose something the person entered.
+    private var isDirty: Bool {
+        guard let baseline else { return false }
+        if details != baseline.details || !newPhotos.isEmpty || loadingPhotos > 0 || !removedPhotoIDs.isEmpty || !dishDraft.isBlank { return true }
+        guard mode == .scoring else { return false }
+        // Choosing a system without scoring anything is not worth asking about.
+        if scores.isEmpty, baseline.scores.isEmpty || existing?.draftRevision == nil { return false }
+        return scores != baseline.scores || versionID != baseline.versionID
     }
 
-    private var hasDetails: Bool {
-        !details.notes.isBlank || !details.dishes.isEmpty || details.spendPerPerson != nil
-            || !newPhotos.isEmpty || !keptPhotos.isEmpty
-    }
+    private var canSaveDraft: Bool { mode == .scoring && version != nil && isDirty }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 if let errorMessage {
                     ErrorBanner(message: errorMessage).padding(.horizontal, Theme.spacing)
                 }
-                StepProgressHeader(title: title(for: step), dots: dots, current: stepIndex,
-                                   total: mode == .scoring ? version.map { RatingEngine.runningTotal(scores: scores, version: $0) } : nil,
-                                   go: { go(toIndex: $0) })
-                    .padding(.horizontal, Theme.spacing + 4)
+                StepProgressHeader(title: title(for: step), caption: caption(for: step), segments: segments,
+                                   current: stepIndex, total: runningTotal, go: { go(toIndex: $0) })
+                    .zIndex(1) // its tap targets reach a little over the slides
 
                 // A paged TabView snaps to whole slides. Each slide is laid out to fit the
                 // screen, so nothing scrolls vertically.
@@ -121,8 +156,9 @@ struct LogVisitView: View {
                     ForEach(steps, id: \.self) { step in
                         slide(step)
                             .padding(.horizontal, Theme.spacing)
-                            .padding(.top, 8)
-                            .padding(.bottom, 18)
+                            .padding(.top, 6)
+                            // Room for the primary button's glow; scoring slides have no button.
+                            .padding(.bottom, isCriterion(step) ? 8 : 18)
                             .frame(maxHeight: .infinity, alignment: .top)
                             .tag(step)
                     }
@@ -130,35 +166,40 @@ struct LogVisitView: View {
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .allowsHitTesting(!isMoving)
             }
-            .padding(.top, 8)
+            // What was sent is what gets saved, so nothing can be changed while it is.
+            .disabled(isSaving)
             // The keyboard covers the lower part of a slide rather than squashing it.
             .ignoresSafeArea(.keyboard)
             .screenBackground()
             .navigationTitle(existing == nil ? "Log a visit" : "Edit visit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .interactiveDismissDisabled(isSaving)
+            // An amount is only stored once its field is left, so typing one counts too.
+            .interactiveDismissDisabled(isSaving || isDirty || focus == .spend)
             .onAppear(perform: setDefaults)
             .onChange(of: step) {
                 advance?.cancel()
                 focus = nil
+                // Leaving the slide any way at all keeps a dish that was typed but not added.
+                addDish()
+                if step != fixing { fixing = nil }
             }
             .onChange(of: pickerItems) { loadPickedPhotos() }
             .sheet(isPresented: $showSystemPicker) {
-                SystemPickerSheet(selectedSystemID: system?.id) { chosen in
-                    choose(chosen)
+                SystemPickerSheet(selectedSystemID: system?.id, clearsScores: mode == .scoring && !scores.isEmpty) { chosen in
+                    choose(chosen, advances: true)
                 }
             }
             .confirmationDialog(
-                "Switch to \(pendingSystem?.name ?? "this system")?",
-                isPresented: Binding(get: { pendingSystem != nil }, set: { if !$0 { pendingSystem = nil } }),
+                "Switch to \(pendingSwitch?.system.name ?? "this system")?",
+                isPresented: Binding(get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } }),
                 titleVisibility: .visible
             ) {
                 Button("Switch and clear scores", role: .destructive) {
-                    if let pendingSystem { apply(pendingSystem) }
-                    pendingSystem = nil
+                    if let pendingSwitch { apply(pendingSwitch.system, advances: pendingSwitch.advances) }
+                    pendingSwitch = nil
                 }
-                Button("Keep \(system?.name ?? "current system")", role: .cancel) { pendingSystem = nil }
+                Button("Keep \(system?.name ?? "current system")", role: .cancel) { pendingSwitch = nil }
             } message: {
                 Text("Each system has its own criteria, so the scores you've entered with \(system?.name ?? "the current system") can't be carried over. They'll be cleared and you'll score this visit again from scratch.")
             }
@@ -170,31 +211,78 @@ struct LogVisitView: View {
             } message: {
                 Text("Its scores, notes and photos are removed and your rankings update. This can't be undone.")
             }
+            .confirmationDialog(canSaveDraft ? "Save this visit as a draft?" : "Discard your changes?",
+                                isPresented: $confirmClose, titleVisibility: .visible) {
+                if canSaveDraft { Button("Save draft", action: saveDraft).disabled(isBusy) }
+                Button(existing == nil ? "Discard" : "Discard changes", role: .destructive, action: discard)
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text(canSaveDraft ? "A draft keeps your scores and notes. It won't affect your rankings until you submit."
+                        : "What you've changed here won't be saved.")
+            }
+            .confirmationDialog("Discard the draft re-rating?", isPresented: $confirmDiscardDraft, titleVisibility: .visible) {
+                AsyncButton("Discard draft", role: .destructive) {
+                    if let existing { try await model.discardDraftRating(existing) }
+                    dismiss()
+                }
+            } message: {
+                Text("Your current rating stays as it is.\(isDirty ? " Anything else you've changed here is lost too." : "")")
+            }
         }
     }
 
     // MARK: Navigation
 
+    private func isCriterion(_ step: Step) -> Bool {
+        if case .criterion = step { true } else { false }
+    }
+
     private func title(for step: Step) -> String {
         switch step {
         case .visit: "The visit"
-        case .criterion(let index): "\(index + 1) of \(criteria.count) · \(criteria[index].name)"
+        case .criterion(let index): criteria.indices.contains(index) ? criteria[index].name : ""
         case .details: "Notes and photos"
-        case .summary: "Summary"
+        case .summary: mode == .scoring ? "Check and submit" : "Check and save"
         }
     }
 
-    private var dots: [StepDot] {
+    private func caption(for step: Step) -> String {
+        switch step {
+        case .visit:
+            return details.visitedOn.visitFormatted
+        case .criterion(let index):
+            guard criteria.indices.contains(index) else { return "" }
+            let points = criteria[index].maxPoints
+            return "\(index + 1) of \(criteria.count) · up to \(points) point\(points == 1 ? "" : "s")"
+        case .details:
+            return "All optional"
+        case .summary:
+            return mode == .scoring ? "Tap a row to change it" : "Your rating stays as it is"
+        }
+    }
+
+    /// Hidden until something is scored, and on the summary, where the card shows the total.
+    private var runningTotal: Int? {
+        guard mode == .scoring, !scores.isEmpty, step != .summary, let version else { return nil }
+        return RatingEngine.runningTotal(scores: scores, version: version)
+    }
+
+    private var segments: [StepSegment] {
         steps.enumerated().map { index, step in
             switch step {
             case .visit:
-                StepDot(id: index, symbol: "calendar", isDone: version != nil)
+                return StepSegment(id: index, spoken: "Visit", word: "Visit", symbol: "calendar")
             case .criterion(let c):
-                StepDot(id: index, color: Theme.criterionColor(c), isDone: scores[criteria[c].id] != nil)
+                let criterion = criteria[c]
+                let score = scores[criterion.id]
+                return StepSegment(
+                    id: index,
+                    spoken: "\(criterion.name), " + (score.map { "\($0) of \(criterion.maxPoints)" } ?? "not scored"),
+                    color: Theme.criterionColor(c), points: score)
             case .details:
-                StepDot(id: index, symbol: "square.and.pencil", isDone: hasDetails)
+                return StepSegment(id: index, spoken: "Notes and photos", word: "Notes", symbol: "square.and.pencil")
             case .summary:
-                StepDot(id: index, symbol: "checkmark", isDone: false)
+                return StepSegment(id: index, spoken: "Review", word: "Review", symbol: "checkmark")
             }
         }
     }
@@ -203,10 +291,11 @@ struct LogVisitView: View {
         guard target != step else { return }
         focus = nil
         isMoving = true
-        withAnimation(.smooth(duration: 0.35)) { step = target }
-        Task { @MainActor in
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { step = target }
+        unlock?.cancel() // a second move on the heels of the first keeps the slides locked
+        unlock = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(450))
-            isMoving = false
+            if !Task.isCancelled { isMoving = false }
         }
     }
 
@@ -215,13 +304,19 @@ struct LogVisitView: View {
         go(to: steps[index])
     }
 
+    /// Opens a slide from the summary to change one thing and come back.
+    private func fix(_ target: Step) {
+        fixing = target
+        go(to: target)
+    }
+
     /// Moves on after a short beat, so the selection registers before the slide moves away.
     private func scheduleAdvance(from current: Step) {
         advance?.cancel()
         advance = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(280))
             guard !Task.isCancelled, step == current else { return }
-            go(toIndex: stepIndex + 1)
+            if fixing == current { go(to: .summary) } else { go(toIndex: stepIndex + 1) }
         }
     }
 
@@ -238,69 +333,112 @@ struct LogVisitView: View {
     // MARK: Visit
 
     private var visitSlide: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            visitHeader
+        VStack(spacing: 12) {
             switch mode {
             case .keeping(let revision):
-                currentRating(revision)
-                Spacer(minLength: 0)
-                Button("Continue") { go(to: .details) }
-                    .buttonStyle(.primary)
-            case .scoring:
-                systemCard
-                Spacer(minLength: 0)
-                Button(scores.isEmpty ? "Start scoring" : "Continue scoring") { go(to: firstUnscoredStep) }
-                    .buttonStyle(.primary)
-                    .disabled(version == nil)
-            }
-        }
-    }
-
-    private var visitHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(place.name ?? "Restaurant").font(.display(.title2, weight: .bold)).foregroundStyle(Theme.ink)
-                    .lineLimit(2)
-                if place.isDemo { DemoBadge() }
-            }
-            DatePicker("Date of visit", selection: $details.visitedOn, in: ...Date.now, displayedComponents: .date)
-                .font(.subheadline.weight(.medium))
-        }
-        .card()
-    }
-
-    private var systemCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("System").font(.dataKey).foregroundStyle(Theme.inkSoft)
-                if let system {
-                    Text(system.name).font(.display(.title3)).foregroundStyle(Theme.ink)
-                    SystemKindTag(system: system)
+                ViewThatFits(in: .vertical) {
+                    keepingSetup(revision, showsBreakdown: true)
+                    keepingSetup(revision, showsBreakdown: false)
+                    keepingSetup(revision, showsBreakdown: false).dynamicTypeSize(...DynamicTypeSize.xLarge)
                 }
-                Spacer(minLength: 4)
-                Button("Change") { showSystemPicker = true }
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityHint("Choose a different ranking system or create a new one")
+                .frame(maxHeight: .infinity, alignment: .top)
+            case .scoring:
+                ViewThatFits(in: .vertical) {
+                    visitSetup()
+                    visitSetup(showsSummary: false)
+                    visitSetup(showsSummary: false).dynamicTypeSize(...DynamicTypeSize.large)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
+            visitButton
+        }
+    }
+
+    @ViewBuilder
+    private var visitButton: some View {
+        if fixing == .visit, mode != .scoring || isComplete {
+            Button(reviewTitle) { go(to: .summary) }
+                .buttonStyle(.primary)
+        } else if mode == .scoring {
+            Button(scores.isEmpty ? "Start scoring" : "Continue scoring") { go(to: firstUnscoredStep) }
+                .buttonStyle(.primary)
+                .disabled(version == nil)
+        } else {
+            Button("Continue") { go(to: .details) }
+                .buttonStyle(.primary)
+        }
+    }
+
+    private var reviewTitle: String { mode == .scoring ? "Review score" : "Review changes" }
+
+    private var dateRow: some View {
+        DatePicker("Date of visit", selection: $details.visitedOn, in: ...Date.now, displayedComponents: .date)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.ink)
+            .frame(minHeight: 44)
+    }
+
+    /// The summary is the first thing to go on a small phone: the "More…" sheet shows it too.
+    private func visitSetup(showsSummary: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            dateRow
+            RowDivider(inset: 0)
+            HStack(spacing: 8) {
+                Text("Score it with").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+                if let system { SystemKindTag(system: system) }
+            }
+            systemChips
             if let system, let version {
                 if system.currentVersionID != version.id { Tag(text: "v\(version.number) · older version", tone: .warning) }
-                if !system.summary.isBlank {
-                    Text(system.summary).font(.footnote).foregroundStyle(Theme.inkSoft).lineLimit(4)
+                if showsSummary, !system.summary.isBlank {
+                    Text(system.summary).font(.subheadline).foregroundStyle(Theme.inkSoft).lineLimit(5)
                 }
                 AllocationStrip(criteria: version.criteria)
             } else {
                 Text("Choose a ranking system to start scoring.")
                     .font(.subheadline).foregroundStyle(Theme.inkSoft)
-                Button("Choose a system") { showSystemPicker = true }.buttonStyle(.secondary)
             }
         }
-        .card()
+        .card(padding: 14)
     }
 
-    private func currentRating(_ revision: RatingRevision) -> some View {
+    /// The likeliest systems, to switch between and compare without leaving the slide. The
+    /// last chip opens every system, and is where new ones are made.
+    private var systemChips: some View {
+        FlowLayout(spacing: 8, lineSpacing: 2) {
+            // An archived system stays only while this visit still uses it.
+            ForEach(chipSystemIDs.compactMap { model.systems[$0] }
+                .filter { $0.id == system?.id || !model.isArchived($0) }) { option in
+                let isOn = option.id == system?.id
+                Button {
+                    if !isOn { choose(option, advances: false) }
+                } label: {
+                    WidthLimit(width: 145) { ChipLabel(text: option.name, isOn: isOn) }
+                }
+                .buttonStyle(.squish)
+                .sensoryFeedback(.selection, trigger: isOn)
+                .accessibilityLabel(option.name)
+                .accessibilityAddTraits(isOn ? [.isSelected] : [])
+            }
+            Button { showSystemPicker = true } label: {
+                ChipLabel(text: version == nil ? "Choose a system…" : "More…")
+            }
+            .buttonStyle(.squish)
+            .accessibilityHint("Choose a different ranking system or create a new one")
+        }
+    }
+
+    private func keepingSetup(_ revision: RatingRevision, showsBreakdown: Bool) -> some View {
+        VStack(spacing: 12) {
+            dateRow.card(padding: 10)
+            currentRating(revision, showsBreakdown: showsBreakdown)
+        }
+    }
+
+    private func currentRating(_ revision: RatingRevision, showsBreakdown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Current rating").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-            RatingSummary(revision: revision, showsDescriptions: false)
+            RatingSummary(revision: revision, showsDescriptions: false, showsBreakdown: showsBreakdown)
             Text("Changing the scores saves a new rating and keeps this one in the visit's history.")
                 .font(.footnote).foregroundStyle(Theme.inkSoft)
             HStack(spacing: 10) {
@@ -322,115 +460,176 @@ struct LogVisitView: View {
 
     // MARK: Criteria
 
+    @ViewBuilder
     private func criterionSlide(_ index: Int) -> some View {
-        let criterion = criteria[index]
-        return CriterionScorePicker(
-            criterion: criterion,
-            color: Theme.criterionColor(index),
-            selection: Binding(
-                get: { scores[criterion.id] },
-                set: { scores[criterion.id] = $0 }),
-            onPick: { scheduleAdvance(from: .criterion(index)) })
+        // A slide can outlive its criterion for a moment while the system changes.
+        if criteria.indices.contains(index) {
+            let criterion = criteria[index]
+            CriterionScorePicker(
+                criterion: criterion,
+                color: Theme.criterionColor(index),
+                selection: Binding(
+                    get: { scores[criterion.id] },
+                    set: { scores[criterion.id] = $0 }),
+                onPick: { scheduleAdvance(from: .criterion(index)) })
+        }
     }
 
     // MARK: Notes and photos
 
     private var detailsSlide: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Notes and photos").font(.display(.title3)).foregroundStyle(Theme.ink)
-                    Spacer()
-                    Text("All optional").font(.caption).foregroundStyle(Theme.inkSoft)
-                }
-                TextField("Notes: what stood out?", text: $details.notes, axis: .vertical)
-                    .lineLimit(2...4)
+        GeometryReader { proxy in
+            // Swapping layouts with ViewThatFits would drop the keyboard mid-word, so one
+            // layout shrinks instead: for a small phone, or for larger text on a tall one.
+            let isSmallPhone = proxy.size.height < 550
+            let isShort = isSmallPhone || typeSize > .xLarge
+            VStack(spacing: 12) {
+                detailsCard(isShort: isShort)
+                Spacer(minLength: 0)
+                Button(reviewTitle) { go(to: .summary) }
+                    .buttonStyle(.primary)
+            }
+            .dynamicTypeSize(...(isSmallPhone ? DynamicTypeSize.xLarge : .xxxLarge))
+        }
+    }
+
+    private func detailsCard(isShort: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isShort ? 10 : 14) {
+            labelled("Notes") {
+                TextField("What stood out?", text: $details.notes, axis: .vertical)
+                    .lineLimit(isShort ? 2...2 : 3...5)
                     .focused($focus, equals: .notes)
                     .inputField()
                     .accessibilityLabel("Notes")
-
-                HStack {
-                    TextField("Add a dish", text: $dishDraft)
-                        .focused($focus, equals: .dish)
-                        .inputField()
-                        .submitLabel(.done)
-                        .onSubmit(addDish)
-                    Button("Add", action: addDish).disabled(dishDraft.isBlank)
-                }
+            }
+            labelled("Dishes") {
+                dishField
                 if !details.dishes.isEmpty { dishChips }
-
-                HStack {
-                    Text("Spent per person").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
-                    Spacer()
-                    TextField("0", value: $details.spendPerPerson, format: .number.precision(.fractionLength(0...2)))
-                        .keyboardType(.decimalPad)
-                        .focused($focus, equals: .spend)
-                        .multilineTextAlignment(.trailing)
-                        .inputField()
-                        .frame(maxWidth: 100)
-                        .accessibilityLabel("Amount spent per person in \(details.currencyCode)")
-                    Text(details.currencyCode).font(.subheadline).foregroundStyle(Theme.inkSoft)
-                }
-
-                photosRow
-
-                VStack(alignment: .leading, spacing: 6) {
-                    SegmentedChips(title: "Who can see this review", options: Array(Visibility.allCases),
-                                   selection: $details.visibility) { $0.title }
-                    Label(details.visibility.detail, systemImage: details.visibility.symbol)
-                        .font(.caption)
-                        .foregroundStyle(Theme.inkSoft)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+            }
+            spendRow
+            // Last, so the typed fields stay above the keyboard.
+            labelled(photoCount == 0 ? "Photos" : "Photos · \(photoCount) of \(Self.photoLimit)") {
+                if photoCount == 0 {
+                    emptyPhotosTile(height: isShort ? 48 : 64)
+                } else {
+                    photosRow(size: isShort ? 52 : 60)
                 }
             }
-            .card()
+        }
+        .card(padding: isShort ? 12 : Theme.spacing)
+    }
 
-            Spacer(minLength: 0)
-            Button(hasDetails ? "Continue" : "Skip") { go(to: .summary) }
-                .buttonStyle(.primary)
+    private func labelled(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+            content()
         }
     }
 
+    /// Return adds the dish and stays in the field, so several can be entered in a row.
+    private var dishField: some View {
+        HStack(spacing: 8) {
+            TextField("Add a dish", text: $dishDraft)
+                .focused($focus, equals: .dish)
+                .submitLabel(.next)
+                .onSubmit {
+                    guard !dishDraft.isBlank else { return }
+                    addDish()
+                    focus = .dish
+                }
+                .accessibilityLabel("Add a dish")
+            if !dishDraft.isBlank {
+                Button(action: addDish) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Theme.tint)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.squish)
+                // A 44pt target that doesn't make the field taller when it appears.
+                .padding(.vertical, -12)
+                .padding(.trailing, -12)
+                .accessibilityLabel("Add \(dishDraft.trimmed)")
+            }
+        }
+        .inputField()
+    }
+
+    /// One line that scrolls sideways, so a long order never pushes the photos off the slide.
     private var dishChips: some View {
-        FlowLayout(spacing: 6) {
-            ForEach(details.dishes, id: \.self) { dish in
-                Button {
-                    details.dishes.removeAll { $0 == dish }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(dish)
-                        Image(systemName: "xmark").imageScale(.small)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(details.dishes, id: \.self) { dish in
+                    Button {
+                        details.dishes.removeAll { $0 == dish }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(dish).lineLimit(1)
+                            Image(systemName: "xmark").imageScale(.small)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.fill, in: Capsule())
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                     }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Theme.fill, in: Capsule())
+                    .buttonStyle(.squish)
+                    .accessibilityLabel("Remove \(dish)")
                 }
-                .accessibilityLabel("Remove \(dish)")
             }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private var spendRow: some View {
+        HStack {
+            Text("Spent per person").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+            Spacer()
+            TextField("Optional", value: $details.spendPerPerson, format: .number.precision(.fractionLength(0...2)))
+                .keyboardType(.decimalPad)
+                .focused($focus, equals: .spend)
+                .multilineTextAlignment(.trailing)
+                .inputField()
+                .frame(maxWidth: 110)
+                .accessibilityLabel("Amount spent per person in \(details.currencyCode)")
+            Text(details.currencyCode).font(.subheadline).foregroundStyle(Theme.inkSoft)
         }
     }
 
-    private var photosRow: some View {
-        let kept = keptPhotos
-        let size: CGFloat = 60
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                PhotosPicker(selection: $pickerItems, maxSelectionCount: max(1, 6 - kept.count - newPhotos.count), matching: .images) {
-                    VStack(spacing: 4) {
-                        Image(systemName: "camera").font(.headline)
-                        Text("Photos").font(.caption2.weight(.semibold))
-                    }
-                    .foregroundStyle(Theme.tint)
-                    .frame(width: size, height: size)
-                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-                }
-                .disabled(kept.count + newPhotos.count >= 6)
-                .accessibilityLabel("Add photos")
+    private func photosPicker(@ViewBuilder label: () -> some View) -> some View {
+        PhotosPicker(selection: $pickerItems, maxSelectionCount: max(1, Self.photoLimit - photoCount), matching: .images) {
+            label()
+        }
+        .buttonStyle(.squish)
+        .disabled(photoCount >= Self.photoLimit)
+        .accessibilityLabel("Add photos")
+    }
 
-                ForEach(kept) { photo in
+    private func emptyPhotosTile(height: CGFloat) -> some View {
+        photosPicker {
+            Label("Add photos", systemImage: "camera")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.tint)
+                .frame(maxWidth: .infinity, minHeight: height)
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+        }
+    }
+
+    private func photosRow(size: CGFloat) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                photosPicker {
+                    Image(systemName: "camera")
+                        .font(.headline)
+                        .foregroundStyle(photoCount < Self.photoLimit ? Theme.tint : Theme.inkSoft)
+                        .frame(width: size, height: size)
+                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+                }
+
+                ForEach(keptPhotos) { photo in
                     removable { PhotoThumbnail(photo: photo, size: size) } remove: { removedPhotoIDs.insert(photo.id) }
                 }
                 ForEach(Array(newPhotos.enumerated()), id: \.offset) { index, data in
@@ -455,106 +654,98 @@ struct LogVisitView: View {
                     .font(.body)
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .black.opacity(0.6))
+                    .padding(2)
+                    .frame(width: 32, height: 32, alignment: .topTrailing)
+                    .contentShape(Rectangle())
             }
-            .padding(2)
+            .buttonStyle(.plain)
             .accessibilityLabel("Remove photo")
         }
     }
 
     // MARK: Summary
 
-    @ViewBuilder
     private var summarySlide: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            switch mode {
-            case .keeping(let revision):
-                VStack(alignment: .leading, spacing: 14) {
-                    summaryHeading
-                    RatingSummary(revision: revision, showsDescriptions: false)
-                    detailsLine
-                }
-                .card()
-                Spacer(minLength: 0)
-                Button(isSaving ? "Saving…" : "Save changes") { save(rating: nil) }
-                    .buttonStyle(.primary)
-                    .disabled(isSaving)
-            case .scoring:
-                if let version {
-                    VStack(alignment: .leading, spacing: 14) {
-                        summaryHeading
-                        HStack(spacing: 14) {
-                            ScoreRing(version: version, scores: scores,
-                                      total: RatingEngine.completedTotal(scores: scores, version: version), diameter: 80)
-                            ScoreBadge(total: RatingEngine.completedTotal(scores: scores, version: version),
-                                       systemName: system?.name ?? "", size: .large,
-                                       isCustom: !(system?.isStandard ?? true))
-                        }
-                        ScoreBar(version: version, scores: scores, height: 12)
-                        BreakdownList(version: version, scores: scores, showsDescriptions: false)
-                        detailsLine
-                    }
-                    .card()
-                }
-                if !missing.isEmpty { missingList }
-                Spacer(minLength: 0)
-                if isComplete {
-                    Button(isSaving ? "Submitting…" : "Submit rating") { save(rating: ratingInput(complete: true)) }
-                        .buttonStyle(.primary)
-                        .disabled(isSaving)
-                } else if version == nil {
-                    Button("Choose a system") { go(to: .visit) }
-                        .buttonStyle(.primary)
-                }
+        VStack(spacing: 10) {
+            ViewThatFits(in: .vertical) {
+                review(.roomy)
+                review(.compact)
+                review(.columns)
+                review(.columns).dynamicTypeSize(...DynamicTypeSize.large)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            summaryActions
         }
     }
 
-    private var summaryHeading: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(place.name ?? "Restaurant").font(.display(.title3, weight: .bold)).foregroundStyle(Theme.ink)
-                .lineLimit(1)
-            Text("Visited \(details.visitedOn.visitFormatted) · \(details.visibility.title)")
-                .font(.footnote).foregroundStyle(Theme.inkSoft)
+    private func review(_ density: VisitReviewCard.Density) -> some View {
+        VStack(spacing: density == .roomy ? 12 : 8) {
+            reviewCard(density)
+            AudienceMenu(visibility: $details.visibility, isCompact: density != .roomy)
         }
     }
 
-    /// One line on what else is attached, so the summary covers the whole visit.
-    @ViewBuilder
-    private var detailsLine: some View {
-        let photoCount = keptPhotos.count + newPhotos.count
-        let parts = [
+    private func reviewCard(_ density: VisitReviewCard.Density) -> some View {
+        // A kept rating is read from its revision; `scores` is only for the one being made.
+        var kept: RatingRevision?
+        if case .keeping(let revision) = mode { kept = revision }
+        let version = kept.map { model.version($0.versionID) } ?? self.version
+        let system = version.flatMap { model.systems[$0.systemID] }
+        return VisitReviewCard(
+            version: version, scores: kept?.scores ?? scores,
+            systemName: version.map { model.systemName($0.systemID) } ?? "",
+            isCustom: !(system?.isStandard ?? true),
+            showsVersion: version.map { $0.number > 1 || system?.currentVersionID != $0.id } ?? false,
+            keptRating: kept, attachments: attachments, visitedOn: details.visitedOn, density: density,
+            editCriterion: kept == nil ? { fix(.criterion($0)) } : nil,
+            editNotes: { fix(.details) }, editVisit: { fix(.visit) })
+    }
+
+    /// What else is attached, so the summary covers the whole visit. Empty when nothing is.
+    private var attachments: String {
+        [
             details.notes.isBlank ? nil : "Notes",
             details.dishes.isEmpty ? nil : "\(details.dishes.count) dish\(details.dishes.count == 1 ? "" : "es")",
             details.spendPerPerson.map { "\($0.formatted()) \(details.currencyCode) pp" },
             photoCount == 0 ? nil : "\(photoCount) photo\(photoCount == 1 ? "" : "s")",
-        ].compactMap { $0 }
-        if !parts.isEmpty {
-            Label(parts.joined(separator: " · "), systemImage: "square.and.pencil")
-                .font(.caption).foregroundStyle(Theme.inkSoft).lineLimit(1)
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Always one primary action. Save draft sits beside it, not above, to leave a small
+    /// phone's height to the review.
+    private var summaryActions: some View {
+        HStack(spacing: 10) {
+            if canSaveDraft {
+                Button("Save draft", action: saveDraft)
+                    .buttonStyle(.secondary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(isBusy)
+                    .accessibilityHint("Saves this visit without ranking it")
+            }
+            summaryPrimary
+                .buttonStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .disabled(isBusy)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    @ViewBuilder
+    private var summaryPrimary: some View {
+        if mode != .scoring {
+            Button(busyTitle ?? "Save changes") { save(rating: nil) }
+        } else if version == nil {
+            Button("Choose a system") { go(to: .visit) }
+        } else if let index = criteria.firstIndex(where: { scores[$0.id] == nil }) {
+            Button("Score \(criteria[index].name)") { fix(.criterion(index)) }
+        } else {
+            Button(busyTitle ?? "Submit rating") { save(rating: ratingInput(complete: true)) }
         }
     }
 
-    private var missingList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Score \(missing.count == 1 ? "this" : "these") to submit")
-                .font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-            ForEach(missing, id: \.criterion.id) { item in
-                Button { go(to: .criterion(item.index)) } label: {
-                    HStack {
-                        Circle().fill(Theme.criterionColor(item.index)).frame(width: 10, height: 10)
-                        Text(item.criterion.name).font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                    }
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Score \(item.criterion.name)")
-            }
-        }
+    private var busyTitle: String? {
+        isSaving ? "Saving…" : loadingPhotos > 0 ? "Adding photos…" : nil
     }
 
     // MARK: Toolbar
@@ -562,29 +753,24 @@ struct LogVisitView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") { dismiss() }.disabled(isSaving)
+            Button(action: close) { Label("Close", systemImage: "xmark") }.disabled(isSaving)
         }
-        if mode == .scoring, version != nil, !scores.isEmpty || hasDetails {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save draft") { save(rating: ratingInput(complete: false)) }
-                    .fontWeight(.regular)
-                    .disabled(isSaving)
-                    .accessibilityHint("Saves this visit without ranking it")
-            }
-        }
+        ToolbarItem(placement: .principal) { placeTitle }
         if let existing {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if canSaveDraft {
+                        Button("Save draft", systemImage: "tray.and.arrow.down", action: saveDraft)
+                            .disabled(isBusy)
+                    }
                     if existing.isCompleted, existing.draftRevision != nil {
-                        AsyncButton("Discard draft re-rating") {
-                            try await model.discardDraftRating(existing)
-                            dismiss()
-                        }
+                        Button("Discard draft re-rating") { confirmDiscardDraft = true }
                     }
                     Button("Delete visit", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
+                .disabled(isSaving)
             }
         }
         ToolbarItemGroup(placement: .keyboard) {
@@ -593,11 +779,32 @@ struct LogVisitView: View {
         }
     }
 
+    /// The place, so no slide has to repeat it. VoiceOver also hears what the sheet is for.
+    private var placeTitle: some View {
+        HStack(spacing: 6) {
+            Text(place.name ?? "Restaurant").font(.display(.headline)).foregroundStyle(Theme.ink).lineLimit(1)
+            if place.isDemo { DemoBadge() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(existing == nil ? "Log a visit" : "Edit visit"), \(place.name ?? "Restaurant")\(place.isDemo ? ", demo data" : "")")
+        .accessibilityAddTraits(.isHeader)
+    }
+
     // MARK: Actions
 
+    /// Closes at once when nothing would be lost, and asks otherwise.
+    private func close() {
+        let wasTypingAmount = focus == .spend
+        focus = nil
+        Task { @MainActor in
+            // The amount is stored when its field gives up the keyboard, which takes a moment.
+            if wasTypingAmount { try? await Task.sleep(for: .milliseconds(100)) }
+            if isDirty { confirmClose = true } else { dismiss() }
+        }
+    }
+
     private func setDefaults() {
-        guard !didSetDefaults else { return }
-        didSetDefaults = true
+        guard baseline == nil else { return }
         if existing == nil {
             details.visibility = model.profile?.defaultVisibility ?? .followers
         }
@@ -605,27 +812,45 @@ struct LogVisitView: View {
             // Start from the user's default system. Scores are never pre-selected.
             versionID = model.defaultSystem?.currentVersionID
         }
+        offerChips()
+        // A draft's scores, or the kept rating's, so "Edit scores" alone is not a change.
+        let opened = existing?.draftRevision ?? existing?.activeRevision
+        baseline = Baseline(details: details, versionID: versionID, scores: opened?.scores ?? [:])
         // A draft picks up where it was left.
         if existing?.draftRevision != nil, !scores.isEmpty { step = firstUnscoredStep }
     }
 
+    /// The default system and the next two, always with the one in use among them.
+    private func offerChips() {
+        let selectable = model.selectableSystems.map(\.id)
+        var ids = Array(selectable.filter { $0 == model.defaultSystem?.id } + selectable.filter { $0 != model.defaultSystem?.id })
+        if let current = system?.id, !ids.prefix(3).contains(current) {
+            ids = [current] + ids.filter { $0 != current }
+        }
+        chipSystemIDs = Array(ids.prefix(3))
+    }
+
     /// Called with the user's pick. If scores exist for a different rubric, ask before clearing.
-    private func choose(_ chosen: RankingSystem) {
+    private func choose(_ chosen: RankingSystem, advances: Bool) {
         guard chosen.currentVersionID != nil else { return }
         if mode == .scoring, !scores.isEmpty, chosen.currentVersionID != versionID {
-            pendingSystem = chosen
+            pendingSwitch = PendingSwitch(system: chosen, advances: advances)
         } else {
-            apply(chosen)
+            apply(chosen, advances: advances)
         }
     }
 
-    private func apply(_ chosen: RankingSystem) {
+    /// A chip leaves the slide where it is, so systems can be compared. Choosing from the
+    /// sheet is a decision, so it goes straight to scoring.
+    private func apply(_ chosen: RankingSystem, advances: Bool) {
         let changed = chosen.currentVersionID != versionID
         versionID = chosen.currentVersionID
         if changed || mode != .scoring { scores = [:] }
         mode = .scoring
-        // Choosing a system is the last thing the visit slide asks, so go straight to scoring.
-        Task { @MainActor in go(to: firstUnscoredStep) }
+        if !chipSystemIDs.contains(chosen.id) { offerChips() }
+        if advances {
+            Task { @MainActor in go(to: firstUnscoredStep) }
+        }
     }
 
     private func ratingInput(complete: Bool) -> RatingInput? {
@@ -643,8 +868,10 @@ struct LogVisitView: View {
         let items = pickerItems
         guard !items.isEmpty else { return }
         pickerItems = []
+        loadingPhotos += items.count
         Task {
             for item in items {
+                defer { loadingPhotos -= 1 }
                 guard let data = try? await item.loadTransferable(type: Data.self),
                       let jpeg = PhotoEncoder.jpeg(from: data) else { continue }
                 newPhotos.append(jpeg)
@@ -652,16 +879,34 @@ struct LogVisitView: View {
         }
     }
 
+    /// Closing without saving. A new visit that a failed save had already stored goes as well.
+    private func discard() {
+        if existing == nil, let stored {
+            Task { try? await model.deleteVisit(stored) }
+        }
+        dismiss()
+    }
+
+    private func saveDraft() {
+        save(rating: ratingInput(complete: false))
+    }
+
     private func save(rating: RatingInput?) {
-        guard !isSaving else { return }
+        guard !isBusy else { return }
+        addDish()
         isSaving = true
         errorMessage = nil
         Task {
             defer { isSaving = false }
             do {
                 let saved = try await model.saveVisit(
-                    existing: existing, place: place, details: details, rating: rating,
-                    newPhotos: newPhotos, removedPhotoIDs: Array(removedPhotoIDs))
+                    existing: stored ?? existing, place: place, details: details, rating: rating,
+                    newPhotos: newPhotos, removedPhotoIDs: Array(removedPhotoIDs)) { progress in
+                        switch progress {
+                        case .stored(let visit): stored = visit
+                        case .uploadedPhoto: newPhotos.removeFirst()
+                        }
+                    }
                 if let revision = saved.activeRevision, rating?.complete == true {
                     model.toast = "Saved · \(model.ratingLabel(revision))"
                 } else if rating != nil {
@@ -672,6 +917,20 @@ struct LogVisitView: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+}
+
+/// Offers its one child at most `width`, so a long name is cut short while a short one keeps its
+/// own size. A `frame(maxWidth:)` would stretch the short ones.
+private struct WidthLimit: Layout {
+    var width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

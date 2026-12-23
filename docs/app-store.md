@@ -72,11 +72,11 @@ Replace the three usernames once the accounts from #26 exist.
 >
 > After signing in, choose a username and accept the community rules.
 >
-> To see community features: open the Friends tab, search for USERNAME_1, USERNAME_2 or USERNAME_3, and follow them. Their reviews appear in the feed.
+> To see community features: open the Friends tab, tap Find people at the top right, search for USERNAME_1, USERNAME_2 or USERNAME_3, and follow them. Their reviews appear in the feed.
 >
-> Report a review: open a review from the feed and use the Report action. Report or block a person: open their profile. Blocked people can be managed under Profile. Reports are reviewed within 24 hours.
+> Report a review: open a review from the feed and use the Report action. Report or block a person: open their profile. Blocked people can be managed under Profile → Settings. Reports are reviewed within 24 hours.
 >
-> Delete account: Profile → Delete account, then confirm with Apple. This removes the account and all its data and revokes the Apple token.
+> Delete account: Profile → Settings → Delete account, then confirm with Apple. This removes the account and all its data and revokes the Apple token.
 >
 > Location is optional. If you decline it, you can choose an area by hand.
 >

@@ -4,33 +4,72 @@ import SwiftUI
 struct TermsGateView: View {
     @Environment(AppModel.self) private var model
 
+    /// The summary one sentence at a time. Split from the shared wording, so the list someone
+    /// agrees to can never say something different from the rules shown elsewhere.
+    private static let rules: [String] = {
+        let summary = CommunityRules.summary
+        var sentences: [String] = []
+        summary.enumerateSubstrings(in: summary.startIndex..<summary.endIndex, options: .bySentences) { sentence, _, _, _ in
+            if let sentence { sentences.append(sentence.trimmed) }
+        }
+        return sentences
+    }()
+
     var body: some View {
-        ZStack {
-            AmbientBackground()
+        NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacing) {
-                    Text("Before you post")
-                        .font(.display(.largeTitle, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle("Community rules")
-                        Text(CommunityRules.summary).font(.body).foregroundStyle(Theme.ink)
-                        Text(CommunityRules.enforcement).font(.subheadline).foregroundStyle(Theme.inkSoft)
-                        HStack(spacing: 16) {
-                            Link("Terms of Use", destination: AppLinks.terms)
-                            Link("Privacy Policy", destination: AppLinks.privacy)
-                        }
-                        .font(.subheadline)
-                    }
-                    .card()
-                    AsyncButton("I agree") { try await model.acceptTerms() }
-                        .buttonStyle(.primary)
+                rulesCard.padding(Theme.spacing)
+            }
+            .floatingFooter {
+                AsyncButton("I agree") { try await model.acceptTerms() }
+                    .buttonStyle(.primary)
+                    .padding(.horizontal, Theme.spacing)
+                    .padding(.vertical, 10)
+            }
+            .screenBackground()
+            .navigationTitle("Before you post")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Sign out") { Task { await model.signOut() } }
-                        .buttonStyle(.secondary)
                 }
-                .padding(Theme.spacing)
             }
         }
+    }
+
+    private var rulesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionTitle("Community rules")
+            ForEach(Self.rules, id: \.self) { rule in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("•").foregroundStyle(Theme.inkSoft).accessibilityHidden(true)
+                    Text(rule).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.body)
+            }
+            RowDivider(inset: 0)
+            Text(CommunityRules.enforcement)
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+            RowDivider(inset: 0)
+            FlowLayout(spacing: 20, lineSpacing: 0) {
+                legalLink("Terms of Use", url: AppLinks.terms)
+                legalLink("Privacy Policy", url: AppLinks.privacy)
+            }
+            .padding(.vertical, -8) // full-height targets without extra space round them
+        }
+        .card()
+    }
+
+    private func legalLink(_ title: String, url: URL) -> some View {
+        Link(destination: url) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.tint)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint("Opens in your browser")
     }
 }
 
@@ -41,49 +80,93 @@ struct ReportSheet: View {
     var target: ReportTarget
     var title: String
 
-    @State private var reason: ReportReason = .spam
+    /// Nothing is chosen to begin with, so a hurried report can't be filed under the wrong reason.
+    @State private var reason: ReportReason?
     @State private var details = ""
     @State private var errorMessage: String?
     @State private var isSending = false
 
+    private static let topID = "top"
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Why are you reporting this?") {
-                    Picker("Reason", selection: $reason) {
-                        ForEach(ReportReason.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content.padding(Theme.spacing).id(Self.topID)
                 }
-                .listRowBackground(Theme.fill)
-                Section {
-                    TextField("Anything else we should know (optional)", text: $details, axis: .vertical)
-                        .lineLimit(2...5)
-                } footer: {
-                    Text("Reports are private. The person you report isn't told who sent it. We review reports within 24 hours.")
-                }
-                .listRowBackground(Theme.fill)
-                if let errorMessage {
-                    Section { Text(errorMessage).foregroundStyle(Theme.warning) }
-                        .listRowBackground(Theme.fill)
+                .scrollDismissesKeyboard(.interactively)
+                .floatingFooter { footer }
+                .onChange(of: errorMessage) { _, message in
+                    // The banner is at the top, which the keyboard may have pushed out of sight.
+                    if message != nil { withAnimation { proxy.scrollTo(Self.topID, anchor: .top) } }
                 }
             }
-            .partialSheetBackground()
+            .screenBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { send() }.disabled(isSending)
-                }
             }
         }
         .presentationDetents([.large])
     }
 
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Theme.spacing) {
+            if let errorMessage { ErrorBanner(message: errorMessage) }
+            SectionTitle("What's wrong?", detail: "Reports are private. The person you report isn't told who sent it.")
+            RowPanel(ReportReason.allCases) { reasonRow($0) }
+                .sensoryFeedback(.selection, trigger: reason)
+            if reason != nil {
+                TextField("Anything else we should know (optional)", text: $details, axis: .vertical)
+                    .lineLimit(2...5)
+                    .inputField()
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func reasonRow(_ option: ReportReason) -> some View {
+        let isChosen = option == reason
+        return Button {
+            withAnimation(Motion.pop) { reason = option }
+        } label: {
+            HStack(spacing: 12) {
+                Text(option.title)
+                    .font(.body.weight(isChosen ? .semibold : .regular))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isChosen ? Theme.tint : Theme.inkSoft)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isChosen ? [.isSelected] : [])
+    }
+
+    private var footer: some View {
+        VStack(spacing: 8) {
+            Text("We review reports within 24 hours.").font(.caption).foregroundStyle(Theme.inkSoft)
+            Button(isSending ? "Sending…" : "Send report") { send() }
+                .buttonStyle(.primary)
+                .disabled(reason == nil || isSending)
+                .accessibilityHint(reason == nil ? "Choose what's wrong first" : "")
+        }
+        .padding(.horizontal, Theme.spacing)
+        .padding(.vertical, 10)
+    }
+
     private func send() {
+        guard let reason else { return }
         isSending = true
+        errorMessage = nil
         Task {
             defer { isSending = false }
             do {
@@ -109,19 +192,8 @@ struct BlockedPeopleView: View {
                     if people.isEmpty {
                         EmptyState(symbol: "hand.raised", title: "No one blocked",
                                    message: "Block someone from their profile. You won't see each other's reviews or find each other in search.").card()
-                    }
-                    ForEach(people) { person in
-                        HStack {
-                            PersonLabel(profile: person)
-                            Spacer()
-                            AsyncButton("Unblock") {
-                                try await model.setBlocked(person, blocked: false)
-                                self.people?.removeAll { $0.id == person.id }
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .accessibilityLabel("Unblock \(person.displayName)")
-                        }
-                        .card(padding: 12)
+                    } else {
+                        RowPanel(people, dividerInset: 64) { row($0) } // in line with the names
                     }
                 } else if let errorMessage {
                     ErrorBanner(message: errorMessage) { Task { await load() } }
@@ -134,6 +206,28 @@ struct BlockedPeopleView: View {
         .screenBackground()
         .navigationTitle("Blocked people")
         .task { await load() }
+    }
+
+    private func row(_ person: UserProfile) -> some View {
+        HStack(spacing: 12) {
+            PersonLabel(profile: person)
+            Spacer(minLength: 4)
+            AsyncButton {
+                try await model.setBlocked(person, blocked: false)
+                people?.removeAll { $0.id == person.id }
+            } label: {
+                Text("Unblock")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.tint)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.squish)
+            .fixedSize()
+            .accessibilityLabel("Unblock \(person.displayName)")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 
     private func load() async {
@@ -163,6 +257,11 @@ struct ModerationQueueView: View {
                     if reports.isEmpty {
                         EmptyState(symbol: "checkmark.seal", title: "Nothing to review",
                                    message: "New reports appear here, oldest first.").card()
+                    } else {
+                        Text(reports.count == 1 ? "1 open report" : "\(reports.count) open reports, oldest first")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                            .accessibilityAddTraits(.isHeader)
                     }
                     ForEach(reports) { report in
                         ReportCard(report: report) { await load() }
@@ -193,6 +292,7 @@ struct ModerationQueueView: View {
 
 private struct ReportCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     var report: ContentReport
     var onResolved: () async -> Void
 
@@ -230,14 +330,8 @@ private struct ReportCard: View {
                     }
                 }
             }
-            Divider()
-            Menu("Take action") {
-                Button(report.targetKind.removeTitle, systemImage: "trash") { pendingAction = .removeContent }
-                Button("Ban account", systemImage: "nosign", role: .destructive) { pendingAction = .ban }
-                Button("Delete account", systemImage: "person.crop.circle.badge.xmark", role: .destructive) { pendingAction = .deleteAccount }
-                Button("Dismiss report", systemImage: "xmark") { pendingAction = .dismiss }
-            }
-            .font(.subheadline.weight(.semibold))
+            RowDivider(inset: 0)
+            actions
         }
         .card()
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }),
@@ -249,6 +343,33 @@ private struct ReportCard: View {
             }
         } message: { action in
             Text(confirmMessage(action))
+        }
+    }
+
+    /// Dismissing is as easy to reach as acting, so a harmless report isn't behind the removals.
+    private var actions: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button("Dismiss") { pendingAction = .dismiss }
+                .buttonStyle(.secondary)
+                .accessibilityLabel("Dismiss report about \(snapshot.displayName)")
+            Menu {
+                Button(report.targetKind.removeTitle, systemImage: "trash", role: .destructive) { pendingAction = .removeContent }
+                Button("Ban account", systemImage: "nosign", role: .destructive) { pendingAction = .ban }
+                Button("Delete account", systemImage: "person.crop.circle.badge.xmark", role: .destructive) { pendingAction = .deleteAccount }
+            } label: {
+                // `SecondaryButtonStyle`'s look, drawn here because button styles don't reliably reach a menu.
+                Text("Take action")
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, minHeight: 24)
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 14)
+                    .contentShape(Capsule())
+                    .plate(Capsule())
+            }
+            .accessibilityLabel("Take action on report about \(snapshot.displayName)")
         }
     }
 

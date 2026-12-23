@@ -1,31 +1,33 @@
 import SwiftUI
 
+/// One restaurant: what it is and the main action, then the scores, your visits and the listing.
 struct RestaurantProfileView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     var placeID: String
 
     @State private var community: [CommunityScore]?
     @State private var communityError: String?
     @State private var showLogVisit = false
-    @State private var isLoadingMore = false
 
     private var place: Place? { model.places[placeID] }
     private var visits: [Visit] { model.visits(forPlaceID: placeID) }
-    private var latestCompleted: Visit? { visits.first(where: \.isCompleted) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                header
-                if let error = model.placeLoadError, place?.name == nil {
+                keyPanel
+                if let error = model.loadError(placeID: placeID), place?.name == nil {
                     ErrorBanner(message: error.localizedDescription,
                                 retry: error.isRetryable ? { model.retryPlaceLoads() } : nil)
                 }
                 actions
-                yourScore
-                history
-                communitySection
-                listing
+                RestaurantScoresSection(visit: visits.first(where: \.isCompleted), community: community,
+                                        communityError: communityError) {
+                    Task { await loadCommunity() }
+                }
+                VisitHistorySection(visits: visits)
+                if let place { RestaurantListingSection(place: place) }
             }
             .padding(Theme.spacing)
         }
@@ -42,27 +44,21 @@ struct RestaurantProfileView: View {
         }
     }
 
-    // MARK: Sections
+    // MARK: Key panel
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(place?.name ?? "Restaurant")
-                    .font(.display(.largeTitle, weight: .bold))
-                    .foregroundStyle(Theme.ink)
-                    .redacted(reason: place?.name == nil && model.placeLoadError == nil ? .placeholder : [])
-                if place?.isDemo == true { DemoBadge() }
+    private var keyPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(place?.name ?? "Restaurant")
+                        .font(.display(.largeTitle, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .redacted(reason: model.isLoadingName(placeID: placeID) ? .placeholder : [])
+                    if place?.isDemo == true { DemoBadge() }
+                }
+                if let place { subtitle(place) }
+                PlaceStatusTags(placeID: placeID, showsScore: false)
             }
-            if let subtitle = place?.subtitle, !subtitle.isEmpty {
-                Text(subtitle).font(.title3).foregroundStyle(Theme.inkSoft)
-            }
-            PlaceStatusTags(placeID: placeID)
-        }
-        .hero()
-    }
-
-    private var actions: some View {
-        VStack(spacing: 10) {
             Button {
                 showLogVisit = true
             } label: {
@@ -70,134 +66,82 @@ struct RestaurantProfileView: View {
             }
             .buttonStyle(.primary)
             .disabled(place == nil)
+        }
+        .hero()
+    }
 
+    /// Cuisine and area, with the price level when an earlier screen already loaded it.
+    @ViewBuilder
+    private func subtitle(_ place: Place) -> some View {
+        let text = [place.subtitle, place.priceSymbols].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        if !text.isEmpty {
+            Text(text)
+                .font(.title3)
+                .foregroundStyle(Theme.inkSoft)
+                .accessibilityLabel([place.subtitle, place.priceAccessibilityLabel]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+        }
+    }
+
+    // MARK: Actions
+
+    private var actions: some View {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
-                let isSaved = model.isSaved(placeID: placeID)
-                AsyncButton {
-                    guard let place else { return }
-                    try await model.setSaved(place, saved: !isSaved)
-                } label: {
-                    Label(isSaved ? "Saved" : "Save", systemImage: isSaved ? "bookmark.fill" : "bookmark")
-                }
-                .buttonStyle(.secondary(tint: isSaved ? Theme.saved : Theme.ink))
-                .disabled(place == nil)
-                .accessibilityLabel(isSaved ? "Saved to Want to try. Tap to remove." : "Save to Want to try")
-
-                Button {
-                    model.showOnMap(placeID: placeID)
-                } label: {
-                    Label("View on map", systemImage: "map")
-                }
-                .buttonStyle(.secondary)
-                .disabled(place?.coordinate == nil)
+                saveButton
+                mapButton
+                // The longest label keeps its full width and the other two share the rest.
+                directionsButton.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(spacing: 10) {
+                saveButton
+                mapButton
+                directionsButton
             }
         }
     }
 
-    @ViewBuilder
-    private var yourScore: some View {
-        SectionTitle("Your score", detail: latestCompleted == nil ? nil : "From your most recent completed visit")
-        if let visit = latestCompleted, let revision = visit.activeRevision {
-            NavigationLink(value: Route.visit(visit, author: nil)) {
-                VStack(alignment: .leading, spacing: 10) {
-                    RatingSummary(revision: revision, size: .large)
-                    Text("Visited \(visit.visitedOn.visitFormatted)")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.inkSoft)
-                }
-                .card()
-            }
-            .buttonStyle(.plain)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("You haven't scored this place yet.")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                Text("Log a visit to score it criterion by criterion. The total is worked out for you.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.inkSoft)
-            }
-            .card()
+    private var saveButton: some View {
+        let isSaved = model.isSaved(placeID: placeID)
+        return AsyncButton {
+            guard let place else { return }
+            try await model.setSaved(place, saved: !isSaved)
+        } label: {
+            actionLabel(isSaved ? "Saved" : "Save", symbol: isSaved ? "bookmark.fill" : "bookmark")
         }
+        .buttonStyle(.secondary(tint: isSaved ? Theme.saved : Theme.ink))
+        .disabled(place == nil)
+        .accessibilityLabel(isSaved ? "Saved to Want to try. Tap to remove." : "Save to Want to try")
+    }
+
+    private var mapButton: some View {
+        Button {
+            model.showOnMap(placeID: placeID)
+        } label: {
+            actionLabel("Map", symbol: "map")
+        }
+        .buttonStyle(.secondary)
+        .disabled(place?.coordinate == nil)
+        .accessibilityLabel("View on map")
     }
 
     @ViewBuilder
-    private var history: some View {
-        if !visits.isEmpty {
-            SectionTitle("Visit history", detail: "\(visits.count) visit\(visits.count == 1 ? "" : "s"). Earlier scores are kept as they were.")
-            VStack(spacing: 0) {
-                ForEach(visits) { visit in
-                    NavigationLink(value: Route.visit(visit, author: nil)) {
-                        VisitHistoryRow(visit: visit, isLatest: visit.id == latestCompleted?.id)
-                    }
-                    .buttonStyle(.plain)
-                    if visit.id != visits.last?.id { Divider() }
-                }
+    private var directionsButton: some View {
+        if let url = place?.directionsURL {
+            Button {
+                openURL(url)
+            } label: {
+                actionLabel("Directions", symbol: "arrow.triangle.turn.up.right.diamond")
             }
-            .card(padding: 14)
+            .buttonStyle(.secondary)
+            .accessibilityHint("Opens Google Maps")
         }
     }
 
-    @ViewBuilder
-    private var communitySection: some View {
-        SectionTitle("Community", detail: "Averages of other people's public ratings. Separate from your own score.")
-        if let community {
-            if community.isEmpty {
-                Text("No public ratings yet with a standard system.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.inkSoft)
-                    .card()
-            } else {
-                ForEach(community) { CommunityScoreCard(score: $0) }
-                Text("Each person counts once, through their latest visit. Systems and versions are averaged separately because they measure different things. Custom systems appear on individual reviews only.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.inkSoft)
-            }
-        } else if let communityError {
-            ErrorBanner(message: communityError) { Task { await loadCommunity() } }
-        } else {
-            ProgressView().frame(maxWidth: .infinity).padding()
-        }
-    }
-
-    @ViewBuilder
-    private var listing: some View {
-        if let place {
-            SectionTitle("About this place")
-            VStack(alignment: .leading, spacing: 10) {
-                if let address = place.address { LabeledRow(symbol: "mappin", text: address) }
-                if let price = place.priceSymbols {
-                    LabeledRow(symbol: "banknote", text: price)
-                        .accessibilityLabel(place.priceAccessibilityLabel ?? price)
-                }
-                if let phone = place.phone { LabeledRow(symbol: "phone", text: phone) }
-                if let website = place.website {
-                    Link(destination: website) { LabeledRow(symbol: "safari", text: website.host() ?? "Website") }
-                }
-                ForEach(place.openingHours, id: \.self) { line in
-                    Text(line).font(.footnote).foregroundStyle(Theme.inkSoft)
-                }
-                if place.level < .extended {
-                    // Hours and contact details are a pricier request, so they wait for a tap.
-                    Button {
-                        isLoadingMore = true
-                        Task {
-                            await model.ensurePlace(placeID, level: .extended)
-                            isLoadingMore = false
-                        }
-                    } label: {
-                        HStack {
-                            Label("Show hours and contact details", systemImage: "clock")
-                            if isLoadingMore { ProgressView() }
-                        }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .disabled(isLoadingMore)
-                }
-                Divider()
-                ProviderAttribution(isDemo: place.isDemo, thirdParty: place.thirdPartyAttribution)
-            }
-            .card()
+    private func actionLabel(_ text: String, symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).imageScale(.small)
+            Text(text).lineLimit(1).minimumScaleFactor(0.85)
         }
     }
 
@@ -209,31 +153,5 @@ struct RestaurantProfileView: View {
         } catch {
             if community == nil { communityError = error.localizedDescription }
         }
-    }
-}
-
-struct VisitHistoryRow: View {
-    @Environment(AppModel.self) private var model
-    var visit: Visit
-    var isLatest: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(visit.visitedOn.visitFormatted)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                if let revision = visit.activeRevision {
-                    ScoreBadge(total: revision.total, systemName: model.systemName(revision.systemID), size: .compact)
-                } else {
-                    Tag(text: "Draft · not ranked", symbol: "pencil", tone: .warning)
-                }
-            }
-            Spacer()
-            if isLatest { Tag(text: "Counts in rankings", tone: .positive) }
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-        }
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
     }
 }

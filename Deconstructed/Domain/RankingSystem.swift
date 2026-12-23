@@ -44,6 +44,18 @@ struct Criterion: Identifiable, Codable, Hashable {
         }
         needsLevelReview = true
     }
+
+    /// Changes the maximum as above, but keeps what it drops in `removed`, by points, and puts it
+    /// back if the maximum goes up again. One tap too many must not cost a written description.
+    mutating func setMaxPoints(_ newMax: Int, restoring removed: inout [Int: ScoreLevel]) {
+        for level in levels where level.points > newMax && !(level.label.isBlank && level.detail.isBlank) {
+            removed[level.points] = level
+        }
+        setMaxPoints(newMax)
+        for index in levels.indices where levels[index].label.isBlank && levels[index].detail.isBlank {
+            if let kept = removed[levels[index].points] { levels[index] = kept }
+        }
+    }
 }
 
 /// An immutable, published definition. Ratings point at one of these forever.

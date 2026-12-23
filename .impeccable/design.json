@@ -541,7 +541,7 @@
       "name": "Glass Chips",
       "kind": "chip",
       "refersTo": "chip",
-      "description": "Segmented-control replacement; selected chip fills with the key gradient.",
+      "description": "Segmented-control replacement, filters and sort; a selected or set chip fills with the key gradient, a sort chip stays glass.",
       "html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-chip-on\">General</button><button class=\"ds-chip\">Fine Dining</button><button class=\"ds-chip\">Fast Casual</button></div>",
       "css": ".ds-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; background: linear-gradient(#EEF2F6, #DFE5EC); } .ds-chip { font-family: 'SF Pro Rounded', ui-rounded, system-ui, sans-serif; font-size: 15px; font-weight: 600; color: #18202B; height: 38px; padding: 0 16px; border: 1px solid rgba(255,255,255,0.9); border-radius: 9999px; background: linear-gradient(to bottom, rgba(255,255,255,0.5), rgba(255,255,255,0) 55%), rgba(255,255,255,0.72); box-shadow: 0 5px 10px rgba(30,40,54,0.08); cursor: pointer; transition: transform 0.28s cubic-bezier(0.34,1.56,0.64,1); } .ds-chip:active { transform: scale(0.94); } .ds-chip:focus-visible { outline: 2px solid #1F55E0; outline-offset: 2px; } .ds-chip-on { color: #fff; background: linear-gradient(to bottom, rgba(255,255,255,0.35), rgba(255,255,255,0) 55%), linear-gradient(135deg, #2452E0, #0B6FB8); box-shadow: 0 5px 10px rgba(47,107,255,0.3); }"
     },
@@ -557,7 +557,7 @@
       "name": "Key Panel",
       "kind": "custom",
       "refersTo": "key-panel",
-      "description": "The one cobalt-to-ocean slab per screen; contents render white.",
+      "description": "The one cobalt-to-ocean slab per screen; contents render white, and the screen's primary action sits inside it as a white button.",
       "html": "<div class=\"ds-stage-k\"><div class=\"ds-key\"><div class=\"ds-key-row\"><span class=\"ds-key-label\">Ranked with</span><span class=\"ds-key-value\">General</span></div><div class=\"ds-strip\"><i style=\"flex:5;background:#FF4D3A\"></i><i style=\"flex:2;background:#2F6BFF\"></i><i style=\"flex:2;background:#FFB000\"></i><i style=\"flex:1;background:#00C2A8\"></i></div></div></div>",
       "css": ".ds-stage-k { padding: 20px; background: linear-gradient(#EEF2F6, #DFE5EC); } .ds-key { font-family: 'SF Pro Rounded', ui-rounded, system-ui, sans-serif; color: #fff; padding: 18px; border-radius: 28px; border: 1px solid rgba(255,255,255,0.4); background: linear-gradient(to bottom, rgba(255,255,255,0.16), rgba(255,255,255,0) 55%), linear-gradient(135deg, #2452E0, #0B6FB8); box-shadow: 0 14px 24px rgba(47,107,255,0.32); } .ds-key-row { display: flex; justify-content: space-between; align-items: baseline; } .ds-key-label { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.82); } .ds-key-value { font-size: 20px; font-weight: 600; } .ds-strip { display: flex; gap: 2px; margin-top: 14px; height: 10px; } .ds-strip i { border-radius: 9999px; background-image: linear-gradient(to bottom, rgba(255,255,255,0.45), rgba(255,255,255,0) 55%); }"
     },
@@ -589,7 +589,7 @@
       "name": "Score Tile",
       "kind": "custom",
       "refersTo": "score-tile",
-      "description": "A described score level to tap; selected tiles tint, border and glow in the criterion colour.",
+      "description": "A described score level to tap: a full-width row with points, label and meaning; selected rows tint, border, check and glow in the criterion colour.",
       "html": "<div class=\"ds-tiles\"><button class=\"ds-tile ds-tile-on\"><span class=\"ds-pt\">4</span><span class=\"ds-lv\">Very good</span><span class=\"ds-dt\">Well-made food with at least one dish you would come back for.</span></button><button class=\"ds-tile\"><span class=\"ds-pt ds-pt-off\">3</span><span class=\"ds-lv\">Good</span><span class=\"ds-dt\">Solid, enjoyable cooking with no real mistakes.</span></button></div>",
       "css": ".ds-tiles { font-family: 'SF Pro Rounded', ui-rounded, system-ui, sans-serif; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 340px; } .ds-tile { text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 5px 8px; align-items: center; padding: 10px; border-radius: 16px; border: 1px solid #D5DCE4; background: rgba(255,255,255,0.72); cursor: pointer; transition: transform 0.4s cubic-bezier(0.34,1.56,0.64,1); } .ds-tile:active { transform: scale(0.94); } .ds-tile:focus-visible { outline: 2px solid #1F55E0; outline-offset: 2px; } .ds-tile-on { border: 2px solid #FF4D3A; background: rgba(255,77,58,0.14); box-shadow: 0 6px 12px rgba(255,77,58,0.28); transform: scale(1.03); } .ds-pt { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; font-size: 17px; font-weight: 700; color: #18202B; background: linear-gradient(to bottom, rgba(255,255,255,0.45), rgba(255,255,255,0) 55%), #FF4D3A; } .ds-pt-off { background: rgba(255,77,58,0.14); color: #18202B; } .ds-lv { font-size: 15px; font-weight: 600; color: #18202B; } .ds-dt { grid-column: 1 / -1; font-size: 11px; color: #56606C; }"
     }
@@ -635,6 +635,11 @@
         "name": "The Gloss Band Rule",
         "body": "Every glass or glossy surface carries a white band from its top edge fading out by 55% of its height (60% strength on panels, about 45% on scoops and buttons, 16% on the key panel).",
         "section": "elevation"
+      },
+      {
+        "name": "The Once Rule",
+        "body": "A total is printed once per group. Where there is a ring, the ring holds it and nothing beside it repeats the number. A count that can be opened is itself the door, not a tile above a row that says the same.",
+        "section": "layout"
       }
     ],
     "dos": [

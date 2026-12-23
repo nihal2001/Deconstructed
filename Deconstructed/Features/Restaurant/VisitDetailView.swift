@@ -11,6 +11,7 @@ struct VisitDetailView: View {
 
     @State private var showEdit = false
     @State private var confirmDelete = false
+    @State private var showsEarlierRatings = false
     @State private var reportTarget: ReportRequest?
 
     private struct ReportRequest: Identifiable {
@@ -27,40 +28,21 @@ struct VisitDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
-
+                if place?.name == nil, let ref = model.restaurants[visit.restaurantID],
+                   let error = model.loadError(placeID: ref.providerPlaceID) {
+                    ErrorBanner(message: error.localizedDescription,
+                                retry: error.isRetryable ? { model.retryPlaceLoads() } : nil)
+                }
                 if let revision = visit.activeRevision {
-                    RatingSummary(revision: revision, size: .large).card()
-                } else if let draft = visit.draftRevision {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Tag(text: "Draft · not ranked", symbol: "pencil", tone: .warning)
-                        RatingSummary(revision: draft, showsDescriptions: false)
-                        Text("Finish scoring every criterion to submit this rating.")
-                            .font(.footnote).foregroundStyle(Theme.inkSoft)
-                    }
-                    .card()
-                }
-
-                details
-                photos
-
-                if isMine, visit.isCompleted, visit.draftRevision != nil {
-                    Text("You have an unfinished re-rating saved as a draft. The score above stays in place until you submit it.")
-                        .font(.footnote).foregroundStyle(Theme.inkSoft)
-                }
-
-                if isMine, !visit.supersededRevisions.isEmpty {
-                    SectionTitle("Rating history", detail: "Earlier ratings of this visit, kept exactly as they were. Only the current one counts.")
-                    ForEach(visit.supersededRevisions) { revision in
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let completed = revision.completedAt {
-                                Text("Rated \(completed.visitFormatted)")
-                                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-                            }
-                            RatingSummary(revision: revision, showsDescriptions: false)
-                        }
-                        .card()
-                        .opacity(0.85)
-                    }
+                    if isMine, visit.draftRevision != nil { reratingCard }
+                    verdict(revision)
+                    photos
+                    breakdown(revision)
+                    if isMine, !visit.supersededRevisions.isEmpty { earlierRatings }
+                } else {
+                    if isMine { draftCard }
+                    if hasDetails { details.card() }
+                    photos
                 }
             }
             .padding(Theme.spacing)
@@ -71,12 +53,11 @@ struct VisitDetailView: View {
             if isMine {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button("Edit visit", systemImage: "pencil") { showEdit = true }
+                        Button("Edit visit", systemImage: "pencil") { showEdit = true }.disabled(place == nil)
                         Button("Delete visit", systemImage: "trash", role: .destructive) { confirmDelete = true }
                     } label: {
                         Label("Visit options", systemImage: "ellipsis.circle")
                     }
-                    .disabled(place == nil)
                 }
             } else {
                 ToolbarItem(placement: .primaryAction) {
@@ -103,7 +84,10 @@ struct VisitDetailView: View {
             await model.ensurePlace(for: visit.restaurantID)
             await model.ensureDefinitions(for: [visit])
         }
-        .sheet(isPresented: $showEdit) {
+        .sheet(isPresented: $showEdit, onDismiss: {
+            // The form can delete the visit too. This page has nothing left to show then.
+            if isMine, !model.visits.contains(where: { $0.id == visitID }) { dismiss() }
+        }) {
             if let place { LogVisitView(place: place, existing: visit) }
         }
         .confirmationDialog("Delete this visit?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -115,6 +99,8 @@ struct VisitDetailView: View {
             Text("Its scores, notes and photos are removed and your rankings update. This can't be undone.")
         }
     }
+
+    // MARK: Header
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -134,44 +120,151 @@ struct VisitDetailView: View {
                             .font(.display(.title, weight: .bold))
                             .foregroundStyle(Theme.ink)
                             .multilineTextAlignment(.leading)
+                        if place?.isDemo == true { DemoBadge() }
                         Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.inkSoft)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            HStack(spacing: 8) {
-                Tag(text: visit.visitedOn.visitFormatted, symbol: "calendar")
-                Tag(text: visit.visibility.title, symbol: visit.visibility.symbol)
-                if place?.isDemo == true { DemoBadge() }
+            dateAndVisibility
+        }
+    }
+
+    private var dateAndVisibility: some View {
+        FlowLayout(spacing: 6, lineSpacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: "calendar").imageScale(.small)
+                Text(visit.visitedOn.visitFormatted)
+            }
+            Text("·")
+            HStack(spacing: 4) {
+                Image(systemName: visit.visibility.symbol).imageScale(.small)
+                Text(visit.visibility.title)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.inkSoft)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Visited \(visit.visitedOn.visitFormatted). Visibility: \(visit.visibility.title)")
+    }
+
+    // MARK: A finished rating
+
+    /// The score with the person's own words, before the working behind it.
+    private func verdict(_ revision: RatingRevision) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            RatingSummary(revision: revision, size: .large, showsBreakdown: false)
+            if hasDetails {
+                RowDivider(inset: 0)
+                details
+            }
+        }
+        .card()
+    }
+
+    /// Left out when the criteria couldn't be loaded, which the card above already says.
+    @ViewBuilder
+    private func breakdown(_ revision: RatingRevision) -> some View {
+        if let version = model.version(revision.versionID) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("How it adds up")
+                BreakdownList(version: version, scores: revision.scores).card()
             }
         }
     }
 
-    @ViewBuilder
-    private var details: some View {
-        let spend = visit.spendPerPerson
-        if !visit.notes.isEmpty || !visit.dishes.isEmpty || spend != nil {
-            VStack(alignment: .leading, spacing: 12) {
-                if !visit.notes.isEmpty {
-                    Text(visit.notes).font(.body).foregroundStyle(Theme.ink)
+    private var earlierRatings: some View {
+        DisclosureGroup(isExpanded: $showsEarlierRatings) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Kept exactly as they were. Only the current one counts.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkSoft)
+                ForEach(visit.supersededRevisions) { revision in
+                    RowDivider(inset: 0)
+                    EarlierRatingRow(revision: revision)
                 }
-                if !visit.dishes.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Ordered").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-                        FlowLayout(spacing: 6) {
-                            ForEach(visit.dishes, id: \.self) { Tag(text: $0) }
-                        }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 12)
+        } label: {
+            Text("Earlier ratings (\(visit.supersededRevisions.count))")
+                .font(.display(.headline))
+                .foregroundStyle(Theme.ink)
+                .frame(minHeight: 44)
+        }
+        .tint(Theme.inkSoft)
+        .padding(.horizontal, Theme.spacing)
+        .padding(.vertical, 4)
+        .card(padding: 0)
+    }
+
+    // MARK: An unfinished one
+
+    private var draftCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Tag(text: "Draft · not ranked", symbol: "pencil", tone: .warning)
+            if let draft = visit.draftRevision {
+                Text(model.systemName(draft.systemID)).font(.display(.headline)).foregroundStyle(Theme.ink)
+            }
+            Text(draftProgress).font(.subheadline).foregroundStyle(Theme.ink)
+            if let draft = visit.draftRevision, let version = model.version(draft.versionID) {
+                BreakdownList(version: version, scores: draft.scores, showsDescriptions: false)
+            }
+            Button("Finish scoring") { showEdit = true }
+                .buttonStyle(.primary)
+                .disabled(place == nil)
+        }
+        .card()
+    }
+
+    private var draftProgress: String {
+        let next = "Finish to add it to your rankings."
+        guard let draft = visit.draftRevision, let version = model.version(draft.versionID) else { return next }
+        let answered = RatingEngine.answeredCount(scores: draft.scores, version: version)
+        return "\(answered) of \(version.criteria.count) criteria scored. \(next)"
+    }
+
+    private var reratingCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("You started re-rating this visit. The score below counts until you submit the new one.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.ink)
+            Button("Finish re-rating") { showEdit = true }
+                .buttonStyle(.secondary)
+                .disabled(place == nil)
+        }
+        .card()
+    }
+
+    // MARK: Notes and photos
+
+    private var hasDetails: Bool {
+        !visit.notes.isEmpty || !visit.dishes.isEmpty || visit.spendPerPerson != nil
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !visit.notes.isEmpty {
+                Text(visit.notes).font(.body).foregroundStyle(Theme.ink)
+            }
+            if !visit.dishes.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Ordered").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+                    FlowLayout(spacing: 6) {
+                        ForEach(visit.dishes, id: \.self) { Tag(text: $0) }
                     }
                 }
-                if let spend {
-                    LabeledRow(symbol: "banknote",
-                               text: "\(spend.formatted(.currency(code: visit.currencyCode))) per person")
-                }
             }
-            .card()
+            if let spend = visit.spendPerPerson {
+                LabeledRow(symbol: "banknote",
+                           text: "\(spend.formatted(.currency(code: visit.currencyCode))) per person")
+            }
         }
     }
 
+    /// A strip that scrolls to the edges of the screen.
     @ViewBuilder
     private var photos: some View {
         if !visit.photos.isEmpty {
@@ -180,7 +273,49 @@ struct VisitDetailView: View {
                     ForEach(visit.photos) { PhotoThumbnail(photo: $0, size: 150) }
                 }
             }
+            .contentMargins(.horizontal, Theme.spacing, for: .scrollContent)
+            .padding(.horizontal, -Theme.spacing)
         }
+    }
+}
+
+/// A superseded rating, kept quieter than the one that counts: no ring and no descriptions.
+private struct EarlierRatingRow: View {
+    @Environment(AppModel.self) private var model
+    var revision: RatingRevision
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    date
+                    Spacer(minLength: 12)
+                    badge
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    date
+                    badge
+                }
+            }
+            if let version = model.version(revision.versionID) {
+                BreakdownList(version: version, scores: revision.scores, showsDescriptions: false)
+            } else {
+                Text("The criteria for this rating aren't available.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkSoft)
+            }
+        }
+    }
+
+    private var date: some View {
+        Text("Rated \((revision.completedAt ?? revision.createdAt).visitFormatted)")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.inkSoft)
+    }
+
+    private var badge: some View {
+        ScoreBadge(total: revision.total, systemName: model.systemName(revision.systemID), size: .compact,
+                   isCustom: model.systems[revision.systemID].map { !$0.isStandard } ?? false)
     }
 }
 

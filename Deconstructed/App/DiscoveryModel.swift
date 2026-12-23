@@ -38,7 +38,19 @@ final class DiscoveryModel {
     private(set) var suggestions: [PlaceSuggestion] = []
     private(set) var results: [Place] = []
     private(set) var resultSource: ResultSource?
+    /// The area the current results were searched from, as it was named at the time. Nil for a
+    /// search made from the map, or one with nowhere to centre on.
+    private(set) var resultAreaLabel: String?
+    private(set) var resultOrigin: Coordinate?
+    /// The text of the last full search. Text equal to this is never autocompleted.
+    private(set) var submittedQuery: String?
+    /// The text `suggestions` belong to, so "no matches" can be told from "still looking".
+    private(set) var suggestedQuery: String?
+    /// Earlier searches, newest first. Kept on this device only.
+    private(set) var recentSearches: [String]
     private(set) var isSearching = false
+    /// The area the running search covers, by name. It can differ from the one chosen since.
+    private(set) var searchingAreaLabel: String?
     private(set) var isSuggesting = false
     private(set) var error: PlacesError?
     /// The area currently on screen in the Map tab. Never searched until the user asks.
@@ -52,27 +64,59 @@ final class DiscoveryModel {
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var session: PlacesSession?
     @ObservationIgnored private var suggestTask: Task<Void, Never>?
+    /// Counts searches, so an answer that arrives after a newer search began is dropped.
+    @ObservationIgnored private var searchID = 0
+    /// Whether `error` came from suggestions, which typing on or clearing the field settles.
+    @ObservationIgnored private var errorIsFromSuggestions = false
     @ObservationIgnored private var lastAction: (() async -> Void)?
     /// Where the map was when results were last loaded (or when it first appeared).
     @ObservationIgnored private var anchorArea: MapArea?
 
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let recentKey = "recent-searches"
+
     var minimumQueryLength: Int { minCharacters }
     var canRetry: Bool { error?.isRetryable == true && lastAction != nil }
 
-    init(provider: PlacesProvider, config: AppConfig) {
+    init(provider: PlacesProvider, config: AppConfig, defaults: UserDefaults = .standard) {
         self.provider = provider
+        self.defaults = defaults
+        recentSearches = defaults.stringArray(forKey: Self.recentKey) ?? []
         minCharacters = config.autocompleteMinCharacters
         debounce = config.autocompleteDebounce
     }
 
     func reset() {
         suggestTask?.cancel()
+        abandonSearch()
         query = ""
         suggestions = []
+        suggestedQuery = nil
+        submittedQuery = nil
         results = []
         resultSource = nil
+        resultAreaLabel = nil
+        resultOrigin = nil
         error = nil
         session = nil
+        clearRecentSearches()
+    }
+
+    // MARK: Recent searches
+
+    func removeRecentSearch(_ text: String) {
+        recentSearches.removeAll { $0 == text }
+        defaults.set(recentSearches, forKey: Self.recentKey)
+    }
+
+    func clearRecentSearches() {
+        recentSearches = []
+        defaults.removeObject(forKey: Self.recentKey)
+    }
+
+    private func rememberSearch(_ text: String) {
+        recentSearches = Array(([text] + recentSearches.filter { $0.caseInsensitiveCompare(text) != .orderedSame }).prefix(5))
+        defaults.set(recentSearches, forKey: Self.recentKey)
     }
 
     // MARK: Autocomplete
@@ -81,11 +125,27 @@ final class DiscoveryModel {
     func queryChanged(near origin: Coordinate?) {
         suggestTask?.cancel()
         let text = query.trimmed
-        guard text.count >= minCharacters else {
+        // A search that was just submitted, or filled in by tapping a recent one or a cuisine,
+        // isn't typing, so it must not cost an autocomplete request as well.
+        if text == submittedQuery {
             suggestions = []
             isSuggesting = false
+            return
+        }
+        if errorIsFromSuggestions {
+            error = nil
+            lastAction = nil
+            errorIsFromSuggestions = false
+        }
+        guard text.count >= minCharacters else {
+            suggestions = []
+            suggestedQuery = nil
+            isSuggesting = false
             // Clearing the field abandons the session; the next one gets a fresh token.
-            if text.isEmpty { session = nil }
+            if text.isEmpty {
+                session = nil
+                submittedQuery = nil
+            }
             return
         }
         suggestTask = Task { [debounce] in
@@ -104,10 +164,13 @@ final class DiscoveryModel {
             let loaded = try await provider.autocomplete(query: text, near: origin, session: session)
             guard !Task.isCancelled, query.trimmed == text else { return }
             suggestions = loaded
+            suggestedQuery = text
             error = nil
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, query.trimmed == text else { return }
             suggestions = []
+            suggestedQuery = nil
+            errorIsFromSuggestions = true
             self.error = (error as? PlacesError) ?? .other(error.localizedDescription)
             lastAction = { [weak self] in await self?.loadSuggestions(for: text, near: origin) }
         }
@@ -124,28 +187,42 @@ final class DiscoveryModel {
 
     // MARK: Searches
 
-    func searchText(near origin: Coordinate?) async {
+    /// Runs a search for `text` from a tap on a recent search or a cuisine. One request.
+    func search(for text: String, near origin: Coordinate?, areaLabel: String? = nil) async {
+        submittedQuery = text.trimmed // before the field changes, so it isn't taken for typing
+        query = text.trimmed
+        await searchText(near: origin, areaLabel: areaLabel)
+    }
+
+    func searchText(near origin: Coordinate?, areaLabel: String? = nil) async {
         let text = query.trimmed
         guard !text.isEmpty else { return }
         suggestTask?.cancel()
+        submittedQuery = text
+        rememberSearch(text)
         suggestions = []
         session = nil // A full search is its own request, not part of the autocomplete session.
-        await run(source: .text(text)) { [provider] in try await provider.searchText(text, near: origin) }
+        await run(source: .text(text), origin: origin, areaLabel: origin == nil ? nil : areaLabel) { [provider] in try await provider.searchText(text, near: origin) }
     }
 
     /// Searches around a point, for screens without a map. One request.
-    func searchArea(center: Coordinate, radiusMeters: Double) async {
-        await searchArea(MapArea(center: center, radiusMeters: radiusMeters), grid: 1)
+    func searchArea(center: Coordinate, radiusMeters: Double, areaLabel: String? = nil) async {
+        await searchArea(MapArea(center: center, radiusMeters: radiusMeters), grid: 1, areaLabel: areaLabel)
     }
 
     /// The only entry point for area discovery. Bound to the "Search this area" buttons.
     /// Searches each of `grid` × `grid` tiles of the area at once. Tiles that fail are left
     /// out; the search only fails if every tile does.
-    func searchArea(_ area: MapArea, grid: Int = mapSearchGrid) async {
+    func searchArea(_ area: MapArea, grid: Int = mapSearchGrid, areaLabel: String? = nil) async {
+        // An area search has no words, so none are left in Discover's field above its results.
+        suggestTask?.cancel()
+        submittedQuery = nil
+        query = ""
         visibleMapArea = visibleMapArea ?? area
         anchorArea = area
+        mapMovedSinceSearch = false // before the requests, so a move while they run still counts
         let tiles = area.bounds.tiles(grid)
-        await run(source: .area) { [provider] in
+        await run(source: .area, origin: area.center, areaLabel: areaLabel) { [provider] in
             let outcomes = await withTaskGroup(of: (Int, Result<[Place], Error>).self) { group in
                 for (index, tile) in tiles.enumerated() {
                     group.addTask { @MainActor in
@@ -166,7 +243,6 @@ final class DiscoveryModel {
             }
             return places
         }
-        mapMovedSinceSearch = false
     }
 
     /// Records where the map is looking. Deliberately performs no request.
@@ -182,9 +258,20 @@ final class DiscoveryModel {
         mapMovedSinceSearch = panned || zoomed
     }
 
+    /// Ignores whatever a running search still brings back.
+    private func abandonSearch() {
+        searchID += 1
+        isSearching = false
+    }
+
     func clearResults() {
+        abandonSearch()
+        query = ""
+        submittedQuery = nil
         results = []
         resultSource = nil
+        resultAreaLabel = nil
+        resultOrigin = nil
         error = nil
     }
 
@@ -192,18 +279,26 @@ final class DiscoveryModel {
         await lastAction?()
     }
 
-    private func run(source: ResultSource, _ search: @escaping () async throws -> [Place]) async {
+    private func run(source: ResultSource, origin: Coordinate?, areaLabel: String?, _ search: @escaping () async throws -> [Place]) async {
+        searchID += 1
+        let id = searchID
         isSearching = true
+        searchingAreaLabel = areaLabel
         error = nil
-        defer { isSearching = false }
+        errorIsFromSuggestions = false
+        defer { if id == searchID { isSearching = false } }
         do {
             let loaded = try await search()
+            guard id == searchID else { return }
             results = loaded
             resultSource = source
+            resultOrigin = origin
+            resultAreaLabel = areaLabel
             onResults(loaded)
         } catch {
+            guard id == searchID else { return }
             self.error = (error as? PlacesError) ?? .other(error.localizedDescription)
-            lastAction = { [weak self] in await self?.run(source: source, search) }
+            lastAction = { [weak self] in await self?.run(source: source, origin: origin, areaLabel: areaLabel, search) }
         }
     }
 }

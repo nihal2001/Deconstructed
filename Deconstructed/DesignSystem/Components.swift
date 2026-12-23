@@ -37,31 +37,55 @@ struct Tag: View {
     }
 }
 
+/// The look of every chip: a glass capsule, or glossy cobalt with white text when it is on.
+/// Wrap it in a `Button`, a `Menu` or a link.
+struct ChipLabel: View {
+    var text: String
+    var symbol: String?
+    /// Shown after the text: "chevron.down" on a chip that opens a menu.
+    var trailingSymbol: String?
+    var isOn = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            Text(text).lineLimit(1)
+            if let trailingSymbol { Image(systemName: trailingSymbol).imageScale(.small) }
+        }
+        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+        .foregroundStyle(isOn ? Theme.onTint : Theme.ink)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 38)
+        .background { Gloss(shape: Capsule(), strength: isOn ? 0.35 : 0.5) }
+        .background { Capsule().fill(isOn ? AnyShapeStyle(Theme.keyGradient) : AnyShapeStyle(Theme.plate)) }
+        .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: 1) }
+        .shadow(color: (isOn ? Theme.cobalt : Theme.shadowInk).opacity(isOn ? 0.3 : 0.08), radius: 10, y: 5)
+        // A 38pt capsule in a 44pt target.
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+    }
+}
+
 /// A row of glass chips standing in for a segmented control: the chosen one is glossy cobalt with
-/// white text, the rest are glass. Wraps at large Dynamic Type sizes.
+/// white text, the rest are glass. Wraps at large Dynamic Type sizes, or stays on one line the
+/// caller scrolls with `wraps: false`.
 struct SegmentedChips<Value: Hashable>: View {
     var title: String
     var options: [Value]
     @Binding var selection: Value
+    var wraps = true
+    var symbol: (Value) -> String? = { _ in nil }
     var label: (Value) -> String
 
     var body: some View {
-        FlowLayout(spacing: 8) {
+        let layout = wraps ? AnyLayout(FlowLayout(spacing: 8, lineSpacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
             ForEach(options, id: \.self) { option in
                 let isOn = option == selection
                 Button {
                     withAnimation(Motion.pop) { selection = option }
                 } label: {
-                    Text(label(option))
-                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                        .foregroundStyle(isOn ? Theme.onTint : Theme.ink)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 38)
-                        .background { Gloss(shape: Capsule(), strength: isOn ? 0.35 : 0.5) }
-                        .background { Capsule().fill(isOn ? AnyShapeStyle(Theme.keyGradient) : AnyShapeStyle(Theme.plate)) }
-                        .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: 1) }
-                        .shadow(color: (isOn ? Theme.cobalt : Theme.shadowInk).opacity(isOn ? 0.3 : 0.08), radius: 10, y: 5)
-                        .contentShape(Capsule())
+                    ChipLabel(text: label(option), symbol: symbol(option), isOn: isOn)
                 }
                 .buttonStyle(.squish)
                 .sensoryFeedback(.selection, trigger: isOn)
@@ -73,8 +97,102 @@ struct SegmentedChips<Value: Hashable>: View {
     }
 }
 
+/// A chip that opens a menu of values to filter by, and turns cobalt showing the chosen one.
+struct FilterMenu: View {
+    var title: String
+    var options: [String]
+    /// How many items have each value. Shown beside it in the menu when given.
+    var counts: [String: Int] = [:]
+    @Binding var selection: String?
+
+    var body: some View {
+        if !options.isEmpty {
+            Menu {
+                Picker(title, selection: $selection) {
+                    Text("Any \(title.lowercased())").tag(String?.none)
+                    ForEach(options, id: \.self) { option in
+                        Text(counts[option].map { "\(option) (\($0))" } ?? option).tag(String?.some(option))
+                    }
+                }
+            } label: {
+                ChipLabel(text: selection ?? title, trailingSymbol: "chevron.down", isOn: selection != nil)
+                    .animation(Motion.pop, value: selection)
+            }
+            .accessibilityLabel("\(title) filter: \(selection ?? "any")")
+        }
+    }
+}
+
+/// A chip that chooses the order of a list. Always glass: a sort is never "on".
+struct SortMenu<Value: Hashable>: View {
+    var options: [Value]
+    @Binding var selection: Value
+    var label: (Value) -> String
+
+    var body: some View {
+        Menu {
+            Picker("Sort by", selection: $selection) {
+                ForEach(options, id: \.self) { Text(label($0)).tag($0) }
+            }
+        } label: {
+            ChipLabel(text: label(selection), symbol: "arrow.up.arrow.down", trailingSymbol: "chevron.down")
+        }
+        .accessibilityLabel("Sorted by \(label(selection))")
+    }
+}
+
+/// Filter and sort chips on one line that scrolls sideways to the screen's edges.
+struct ChipRow<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) { content }
+        }
+        .contentMargins(.horizontal, Theme.spacing, for: .scrollContent)
+        .scrollClipDisabled()
+        .padding(.horizontal, -Theme.spacing)
+    }
+}
+
+/// Rows that belong together in one glass panel, split by quiet dividers. Cleaner than a card
+/// per row for anything that is a plain list. Rows bring their own padding.
+struct RowPanel<Data: RandomAccessCollection, ID: Hashable, Row: View>: View {
+    var data: Data
+    var id: KeyPath<Data.Element, ID>
+    /// How far the dividers start from the leading edge, to line up with the row's text.
+    var dividerInset: CGFloat = 14
+    @ViewBuilder var row: (Data.Element) -> Row
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(data, id: id) { element in
+                if element[keyPath: id] != data.first?[keyPath: id] { RowDivider(inset: dividerInset) }
+                row(element)
+            }
+        }
+        .card(padding: 0)
+    }
+}
+
+extension RowPanel where Data.Element: Identifiable, ID == Data.Element.ID {
+    init(_ data: Data, dividerInset: CGFloat = 14, @ViewBuilder row: @escaping (Data.Element) -> Row) {
+        self.init(data: data, id: \.id, dividerInset: dividerInset, row: row)
+    }
+}
+
+struct RowDivider: View {
+    var inset: CGFloat = 14
+
+    var body: some View {
+        Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, inset).accessibilityHidden(true)
+    }
+}
+
 /// Marks anything fictional so demo content can never be mistaken for real results.
 struct DemoBadge: View {
+    var label = "Demo data, not a real restaurant"
+
     var body: some View {
         // Quiet on purpose: it sits beside every name, so it must not outshout ranks and scores.
         // Opaque in both schemes, so it stays legible on the key panel too.
@@ -85,20 +203,44 @@ struct DemoBadge: View {
             .padding(.vertical, 2)
             .background(Color(hex: 0xE3E8EF), in: Capsule())
             .fixedSize()
-            .accessibilityLabel("Demo data, not a real restaurant")
+            .accessibilityLabel(label)
     }
 }
 
 struct SectionTitle: View {
     var text: String
     var detail: String?
+    var actionTitle: String?
+    var action: (() -> Void)?
 
-    init(_ text: String, detail: String? = nil) {
+    /// `actionTitle` adds a text button at the trailing edge, such as "See all 12".
+    init(_ text: String, detail: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.text = text
         self.detail = detail
+        self.actionTitle = actionTitle
+        self.action = action
     }
 
     var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            titles
+            if let actionTitle, let action {
+                Button(action: action) {
+                    Text(actionTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.tint)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.squish)
+                .padding(.vertical, -12) // a full-height target that doesn't push the title around
+                .fixedSize()
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private var titles: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(text)
                 .font(.display(.title3))
@@ -108,7 +250,6 @@ struct SectionTitle: View {
                 Text(detail).font(.footnote).foregroundStyle(Theme.inkSoft)
             }
         }
-        .padding(.top, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -150,9 +291,14 @@ struct ErrorBanner: View {
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let retry {
-                    Button("Try again", action: retry)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.tint)
+                    Button(action: retry) {
+                        Text("Try again")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.tint)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                    }
+                    .padding(.vertical, -12) // a full-height target in a one-line space
                 }
             }
             Spacer(minLength: 0)
@@ -182,10 +328,12 @@ struct EmptyState: View {
                 .foregroundStyle(Theme.inkSoft)
                 .multilineTextAlignment(.center)
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.secondary)
-                    .fixedSize()
-                    .padding(.top, 4)
+                // As wide as its title, unless that is wider than the card: then it wraps.
+                ViewThatFits(in: .horizontal) {
+                    Button(actionTitle, action: action).buttonStyle(.secondary).fixedSize()
+                    Button(actionTitle, action: action).buttonStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .padding(.top, 4)
             }
         }
         .padding(28)

@@ -50,6 +50,9 @@ struct RestaurantMap: View {
     var topInset: CGFloat
     /// How far up from the bottom safe area the preview card covers the map.
     var bottomInset: CGFloat
+    /// How far up the card and the controls floating above it reach. A selected pin is kept clear
+    /// of both, while the map's logo only has to clear `bottomInset`.
+    var revealInset: CGFloat
     var onMove: (Coordinate, Double, GeoBounds) -> Void
     /// A count marker was tapped: the place IDs it stands for.
     var onSelectGroup: ([String]) -> Void
@@ -57,7 +60,8 @@ struct RestaurantMap: View {
     var body: some View {
         if usesGoogle {
             GoogleMapView(pins: pins, selection: $selection, camera: camera, showsUserLocation: showsUserLocation,
-                          topInset: topInset, bottomInset: bottomInset, onMove: onMove, onSelectGroup: onSelectGroup)
+                          topInset: topInset, bottomInset: bottomInset, revealInset: revealInset,
+                          onMove: onMove, onSelectGroup: onSelectGroup)
         } else {
             AppleMapView(pins: pins, selection: $selection, camera: camera, showsUserLocation: showsUserLocation,
                          onMove: onMove, onSelectGroup: onSelectGroup)
@@ -225,6 +229,7 @@ struct GoogleMapView: UIViewRepresentable {
     var showsUserLocation: Bool
     var topInset: CGFloat
     var bottomInset: CGFloat
+    var revealInset: CGFloat
     var onMove: (Coordinate, Double, GeoBounds) -> Void
     /// A count marker was tapped: the place IDs it stands for.
     var onSelectGroup: ([String]) -> Void
@@ -313,7 +318,7 @@ struct GoogleMapView: UIViewRepresentable {
                 revealed = nil
                 return
             }
-            let state = RevealState(placeID: selection, top: parent.topInset, bottom: map.padding.bottom)
+            let state = RevealState(placeID: selection, top: parent.topInset, bottom: parent.revealInset)
             guard state != revealed, hasSetCamera, !isFollowingRequest, !map.bounds.isEmpty,
                   let marker = markers.first(where: { ($0.userData as? [String]) == [selection] }) else { return }
             revealed = state

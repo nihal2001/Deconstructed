@@ -16,7 +16,7 @@ Swift and SwiftUI, iOS 17+, iPhone only. Google Maps SDK and Places for search a
 | | Status |
 |---|---|
 | Demo mode (no credentials) | Builds, runs and was walked through in the iOS 27 simulator on all five tabs |
-| App logic | 57 unit tests pass |
+| App logic | 70 unit tests pass |
 | Database rules | 128 checks pass against the real migrations on Postgres 17 |
 | Live Google and Supabase paths | **Compile against the current SDKs but have never been run.** No credentials were available, so nothing has talked to a real Google project or Supabase project |
 
@@ -24,7 +24,7 @@ Read [Not finished or not verified](#not-finished-or-not-verified) before planni
 
 ## Run the demo
 
-Open `Deconstructed.xcodeproj` in Xcode 16 or later, pick an iPhone simulator, and run. With no credentials the app starts in demo mode: 20 invented restaurants, seven invented people, and an in-memory backend that applies the same rules as the database. A ribbon on every screen (on the tab bar from iOS 26) and a badge on every listing say it is demo data. Demo edits persist between launches; Profile → Demo tools resets them and can simulate quota exhaustion or no network.
+Open `Deconstructed.xcodeproj` in Xcode 16 or later, pick an iPhone simulator, and run. With no credentials the app starts in demo mode: 20 invented restaurants, seven invented people, and an in-memory backend that applies the same rules as the database. A ribbon on every screen (on the tab bar from iOS 26) and a badge on every listing say it is demo data. Demo edits persist between launches; Profile → Settings → Demo tools resets them and can simulate quota exhaustion or no network.
 
 The first build downloads the Google and Supabase packages, which takes a few minutes.
 
@@ -77,7 +77,7 @@ Only the anon key ships in the app. The service-role key is used solely inside t
 - A system's criteria live in **immutable versions**. Changing criteria publishes a new version; renaming does not. Every rating records the exact version it used and is never recalculated.
 - The three **standard** systems are shared by everyone, which is what makes community averages meaningful. Editing one creates a personal copy and puts the standard one in your archive; you can restore it and keep both.
 - A **rating revision** is one scoring of a visit. Changing scores, or re-rating with another system or version, adds a revision and marks the old one superseded. Only the active revision counts.
-- **Logging a visit** is a set of slides, none of which scroll: the date and system, then one slide per criterion (picking a score moves straight on), then notes, photos, dishes, spend and visibility, then a summary with **Submit rating**. A rated visit is one tap per criterion plus start, skip and submit. **Save draft** is in the nav bar, and a draft reopens at its first unscored criterion.
+- **Logging a visit** is a set of slides that don't scroll at normal text sizes: the date and system, then one slide per criterion (picking a score moves straight on), then notes, dishes, spend and photos, then a review where every row can be tapped to change it, who can see the visit is chosen, and **Submit rating** waits. A rated visit is one tap per criterion plus start, review and submit. **Save draft** is on the review slide, closing with unsaved scores offers it too, and a draft reopens at its first unscored criterion. Start from a restaurant, or from the pencil on Rankings, which lists drafts, saved places and places you've been.
 - **Rankings** default to one system and version. "All systems" labels each score with its system. Equal totals share a rank (1, 2, 2, 4) and are listed A–Z, with no hidden tiebreaker.
 - **Community scores** are per standard system version, count each person once through their latest public visit, and are marked "Limited ratings" under five people. Custom systems are never averaged.
 
@@ -90,7 +90,7 @@ The starter rubrics are defined once, in `Deconstructed/Resources/StarterSystems
 - Field masks are tiered: coordinate only for pins, six core fields for search and profiles, and price level, hours and contact only when the user opens a map tile or asks for them. Photos and ratings are never requested.
 - Opening a search result reuses what the search returned.
 - Only place IDs are stored. Coordinates are cached for at most 30 days. Names are not stored at all, so lists fetch them once per launch. That is the app's main ongoing cost, and the doc below sizes it.
-- Requests are counted and capped on the device, and quota errors show a message with a retry. Lists wait out the per-minute cap and fill in on their own. In Debug builds, Profile → Search usage shows the counts.
+- Requests are counted and capped on the device, and quota errors show a message with a retry. Lists wait out the per-minute cap and fill in on their own. In Debug builds, Profile → Settings → Search usage shows the counts.
 
 Full table of requests, SKUs, prices, policy constraints and a monthly estimate: [docs/google-api-usage.md](docs/google-api-usage.md).
 
@@ -160,7 +160,7 @@ The second needs Docker. It applies the migrations to a throwaway Postgres 17 an
 - **Only public reviews feed community scores.** Followers-only and private reviews are excluded.
 - **Following is open.** Anyone can follow anyone; "followers" visibility is protected by letting you remove a follower or block them. There is no follow-request approval.
 - **Blocks don't change community scores**, because those are anonymous averages. Bans do.
-- **Moderators work in the app.** The queue is under Profile, for accounts in `app_private.moderators`. In the demo everyone is a moderator.
+- **Moderators work in the app.** The queue is under Profile → Settings, for accounts in `app_private.moderators`. In the demo everyone is a moderator.
 - **The text filter allows mild swearing** and also applies to private reviews, since they can be made public later.
 - **Saving a draft is always allowed**, including with a changed maximum awaiting review. Review is required before *publishing*.
 - **Renaming a system doesn't create a version.** Ratings show the system's current name with the version they used.

@@ -14,6 +14,12 @@ struct RankingsView: View {
     @State private var versionOverride: UUID?
     @State private var cuisine: String?
     @State private var area: String?
+    @State private var path = NavigationPath()
+    @State private var showInfo = false
+    @State private var showPicker = false
+    /// What was chosen in the picker, acted on once it has closed so two sheets never overlap.
+    @State private var pickerChoice: LogPlacePicker.Choice?
+    @State private var logRequest: LogRequest?
 
     // MARK: Derived state
 
@@ -53,9 +59,12 @@ struct RankingsView: View {
 
     private var unfiltered: [RankedRestaurant] { model.ranked(scope: scope) }
 
-    private var ranked: [RankedRestaurant] {
-        guard cuisine != nil || area != nil else { return unfiltered }
-        let allowed = Set(unfiltered.map(\.restaurantID).filter { id in
+    private var isFiltered: Bool { cuisine != nil || area != nil }
+
+    /// Ranks run within the filtered places, which the count line says.
+    private func filtered(_ all: [RankedRestaurant]) -> [RankedRestaurant] {
+        guard isFiltered else { return all }
+        let allowed = Set(all.map(\.restaurantID).filter { id in
             let place = model.place(for: id)
             return (cuisine == nil || place?.cuisine == cuisine) && (area == nil || place?.area == area)
         })
@@ -64,66 +73,31 @@ struct RankingsView: View {
         }
     }
 
-    private var cuisines: [String] {
-        Array(Set(unfiltered.compactMap { model.place(for: $0.restaurantID)?.cuisine })).sorted()
-    }
-
-    private var areas: [String] {
-        Array(Set(unfiltered.compactMap { model.place(for: $0.restaurantID)?.area })).sorted()
+    private func values(_ field: KeyPath<Place, String?>, in entries: [RankedRestaurant]) -> [String] {
+        Array(Set(entries.compactMap { model.place(for: $0.restaurantID)?[keyPath: field] })).sorted()
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacing) {
-                    scopeCard
-                    if let error = model.placeLoadError {
-                        ErrorBanner(message: error.localizedDescription,
-                                    retry: error.isRetryable ? { model.retryPlaceLoads() } : nil)
-                    }
-                    if !cuisines.isEmpty || !areas.isEmpty { filters }
-
-                    if ranked.isEmpty {
-                        EmptyState(
-                            symbol: "list.number",
-                            title: unfiltered.isEmpty ? "Nothing ranked here yet" : "No matches",
-                            message: unfiltered.isEmpty
-                                ? "Completed visits scored with \(selectedSystem?.name ?? "any system") show up here. Drafts don't count until you submit them."
-                                : "No ranked restaurants match these filters.")
-                            .card()
-                    } else {
-                        VStack(spacing: 10) {
-                            ForEach(ranked) { entry in
-                                if let ref = model.restaurants[entry.restaurantID] {
-                                    NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
-                                        RankedRow(entry: entry, showsSystem: scope == .allSystems)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        if ranked.contains(where: \.isTied) {
-                            Text("Equal totals share a rank. Tied restaurants are simply listed A–Z; no hidden tiebreaker decides between them.")
-                                .font(.caption).foregroundStyle(Theme.inkSoft)
-                        }
-                        Text("Each restaurant is ranked by your most recent completed visit\(scope == .allSystems ? "" : " scored with this system and version"). Earlier visits stay in its history.")
-                            .font(.caption).foregroundStyle(Theme.inkSoft)
-                    }
-
-                    drafts
-                }
-                .padding(Theme.spacing)
+                content.padding(Theme.spacing)
             }
             .screenBackground()
             .navigationTitle("Rankings")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    NavigationLink(value: Route.rankingSystems) {
-                        Label("Ranking systems", systemImage: "slider.horizontal.3")
+                    Button { showPicker = true } label: {
+                        Label("Log a visit", systemImage: "square.and.pencil").labelStyle(.titleAndIcon)
                     }
                 }
             }
             .appRoutes()
+            .onChange(of: model.tabToReset, initial: true) { _, tab in
+                guard tab == .rankings else { return }
+                path = NavigationPath()
+                model.tabToReset = nil
+            }
+            .onChange(of: scope) { dropStaleFilters() }
             .task(id: "\(model.visits.count)-\(model.placeReloadToken)") {
                 // Names are needed for the list and for A–Z order inside ties.
                 for id in model.visitedRestaurantIDs.union(model.draftVisits.map(\.restaurantID)) {
@@ -132,49 +106,94 @@ struct RankingsView: View {
                 }
             }
         }
+        .sheet(isPresented: $showPicker, onDismiss: followPickerChoice) {
+            LogPlacePicker { pickerChoice = $0 }
+        }
+        .sheet(item: $logRequest) { request in
+            LogVisitView(place: request.place, existing: request.existing)
+        }
+        .sheet(isPresented: $showInfo) {
+            RankingInfoSheet(isAllSystems: scope == .allSystems, hasVersions: versionOptions.count > 1)
+        }
     }
 
-    // MARK: Sections
+    private var content: some View {
+        let all = unfiltered
+        let shown = filtered(all)
+        let drafts = model.draftVisits
+        return VStack(alignment: .leading, spacing: Theme.spacing) {
+            scopeCard
+            if let error = model.placeLoadError {
+                ErrorBanner(message: error.localizedDescription,
+                            retry: error.isRetryable ? { model.retryPlaceLoads() } : nil)
+            }
+            if !drafts.isEmpty {
+                DraftsCard(drafts: drafts, onResume: { logRequest = $0 },
+                           onView: { path.append(Route.visit($0, author: nil)) })
+            }
+            if all.count > 1 || isFiltered { filters(for: all) }
+            if shown.isEmpty {
+                emptyState(all: all).multilineTextAlignment(.center).card()
+            } else {
+                rankedList(shown, of: all.count)
+            }
+            if !shown.isEmpty || !drafts.isEmpty {
+                ProviderAttribution(isDemo: model.isDemo,
+                                    thirdParty: model.thirdPartyCredits(
+                                        for: shown.map(\.restaurantID) + drafts.map(\.restaurantID)))
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func followPickerChoice() {
+        switch pickerChoice {
+        case .log(let request): logRequest = request
+        case .search: model.openRoot(of: .discover)
+        case nil: break
+        }
+        pickerChoice = nil
+    }
+
+    private func clearFilters() {
+        withAnimation(Motion.pop) {
+            cuisine = nil
+            area = nil
+        }
+    }
+
+    /// A filter the newly chosen system has no places for would empty the list unexplained.
+    private func dropStaleFilters() {
+        let all = unfiltered
+        if let cuisine, !values(\.cuisine, in: all).contains(cuisine) { self.cuisine = nil }
+        if let area, !values(\.area, in: all).contains(area) { self.area = nil }
+    }
+
+    // MARK: Key panel
 
     private var scopeCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Ranked with").font(.dataKey).foregroundStyle(Theme.inkSoft)
-                Spacer()
-                Menu {
-                    Picker("System", selection: Binding(get: { resolvedChoice }, set: { newValue in
-                        choice = newValue
-                        versionOverride = nil
-                    })) {
-                        ForEach(systemOptions) { system in
-                            Text(model.isArchived(system) ? "\(system.name) (archived)" : system.name).tag(Choice.system(system.id))
-                        }
-                        Text("All systems").tag(Choice.all)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(selectedSystem?.name ?? "All systems").font(.display(.title3))
-                        Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
-                    }
-                    .foregroundStyle(Theme.ink)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                scopeMenu
+                Spacer(minLength: 0)
+                Button { showInfo = true } label: {
+                    Image(systemName: "info.circle")
+                        .font(.title3)
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Ranking system: \(selectedSystem?.name ?? "All systems")")
+                .buttonStyle(.squish)
+                .accessibilityLabel("How this ranking works")
+                .padding(.trailing, -10) // lines the glyph up with the strip, not its target
             }
+            .padding(.top, -8)
 
             if let version = selectedVersion {
-                if versionOptions.count > 1 {
-                    SegmentedChips(title: "Version", options: versionOptions.map(\.id),
-                                   selection: Binding(get: { version.id }, set: { versionOverride = $0 })) { id in
-                        let option = versionOptions.first { $0.id == id }
-                        return "Version \(option?.number ?? 0)\(id == selectedSystem?.currentVersionID ? " · current" : "")"
-                    }
-                    Text("Versions are ranked separately because their criteria differ. Re-rate a visit to move it to another version.")
-                        .font(.caption).foregroundStyle(Theme.inkSoft)
-                }
                 AllocationStrip(criteria: version.criteria)
             } else {
-                Label("Different systems emphasise different qualities, so an 8 in one isn't the same as an 8 in another. Every score below is labelled with the system that produced it.",
-                      systemImage: "info.circle")
+                Text("Scores from different systems aren't directly comparable.")
                     .font(.footnote)
                     .foregroundStyle(Theme.inkSoft)
             }
@@ -182,27 +201,164 @@ struct RankingsView: View {
         .hero()
     }
 
-    private var filters: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                FilterMenu(title: "Cuisine", options: cuisines, selection: $cuisine)
-                FilterMenu(title: "Area", options: areas, selection: $area)
+    private var scopeMenu: some View {
+        Menu {
+            Picker("System", selection: Binding(get: { resolvedChoice }, set: { newValue in
+                choice = newValue
+                versionOverride = nil
+            })) {
+                ForEach(systemOptions) { system in
+                    Text(model.isArchived(system) ? "\(system.name) (archived)" : system.name).tag(Choice.system(system.id))
+                }
+                Text("All systems").tag(Choice.all)
+            }
+            .pickerStyle(.inline)
+            if versionOptions.count > 1, let version = selectedVersion {
+                Picker("Version", selection: Binding(get: { version.id }, set: { versionOverride = $0 })) {
+                    ForEach(versionOptions) { option in
+                        Text("Version \(option.number)\(option.id == selectedSystem?.currentVersionID ? " · current" : "")")
+                            .tag(option.id)
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+            Divider()
+            Button("Manage ranking systems", systemImage: "slider.horizontal.3") {
+                path.append(Route.rankingSystems)
+            }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(selectedSystem?.name ?? "All systems")
+                    .font(.display(.title3))
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                if let number = shownVersionNumber {
+                    Text("· v\(number)").font(.display(.title3, weight: .regular)).fixedSize()
+                }
+                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(Theme.ink)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Ranking system: \(selectedSystem?.name ?? "All systems")\(shownVersionNumber.map { ", version \($0)" } ?? "")")
+    }
+
+    /// Set only when there is more than one version to tell apart.
+    private var shownVersionNumber: Int? {
+        versionOptions.count > 1 ? selectedVersion?.number : nil
+    }
+
+    // MARK: List
+
+    @ViewBuilder
+    private func filters(for all: [RankedRestaurant]) -> some View {
+        // A filter with one value can't narrow anything, so it only shows while it is on.
+        let cuisines = values(\.cuisine, in: all), areas = values(\.area, in: all)
+        let showsCuisine = cuisines.count > 1 || cuisine != nil
+        let showsArea = areas.count > 1 || area != nil
+        if showsCuisine || showsArea {
+            ChipRow {
+                if showsCuisine { FilterMenu(title: "Cuisine", options: cuisines, selection: $cuisine) }
+                if showsArea { FilterMenu(title: "Area", options: areas, selection: $area) }
+                if isFiltered { clearButton }
             }
         }
     }
 
-    @ViewBuilder
-    private var drafts: some View {
-        if !model.draftVisits.isEmpty {
-            SectionTitle("Drafts", detail: "Unfinished ratings. Not ranked until submitted.")
-            ForEach(model.draftVisits) { visit in
-                NavigationLink(value: Route.visit(visit, author: nil)) {
-                    SavedRestaurantRow(restaurantID: visit.restaurantID,
-                                       trailing: AnyView(Tag(text: "Draft", symbol: "pencil", tone: .warning)))
+    private var clearButton: some View {
+        Button(action: clearFilters) {
+            Text("Clear")
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .foregroundStyle(Theme.tint)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.squish)
+        .accessibilityLabel("Clear filters")
+    }
+
+    private func rankedList(_ entries: [RankedRestaurant], of total: Int) -> some View {
+        let showsSystem = scope == .allSystems
+        return VStack(alignment: .leading, spacing: 8) {
+            // Ranks restart inside a filter, so that is said here. An unfiltered list needs no caption.
+            if isFiltered {
+                Text(countLine(shown: entries.count, of: total))
+                    .font(.footnote).foregroundStyle(Theme.inkSoft)
+            }
+            ForEach(entries) { entry in
+                if let ref = model.restaurants[entry.restaurantID] {
+                    NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
+                        RankedRow(entry: entry, showsSystem: showsSystem)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func countLine(shown: Int, of total: Int) -> String {
+        let places = total == 1 ? "place" : "places"
+        let within = [cuisine, area].compactMap { $0 }.joined(separator: ", ")
+        return "\(shown) of \(total) \(places) · ranked within \(within)"
+    }
+
+    // MARK: Empty states
+
+    @ViewBuilder
+    private func emptyState(all: [RankedRestaurant]) -> some View {
+        if !all.isEmpty {
+            EmptyState(symbol: "list.number", title: "No matches",
+                       message: all.count == 1 ? "Your one ranked place doesn't fit these filters."
+                           : "None of your \(all.count) ranked places fit these filters.",
+                       actionTitle: "Clear filters", action: clearFilters)
+        } else if let alternative {
+            EmptyState(symbol: "list.number", title: "Nothing ranked with \(scopeName) yet",
+                       message: "You have \(alternative.count) place\(alternative.count == 1 ? "" : "s") ranked with \(alternative.name).",
+                       // The button can't wrap, so a long custom name stays in the message only.
+                       actionTitle: alternative.name.count > 24 ? "Show that ranking" : "Show \(alternative.name)") {
+                choice = .system(alternative.systemID)
+                versionOverride = alternative.versionID
+            }
+        } else {
+            EmptyState(symbol: "list.number", title: "No places ranked yet",
+                       message: "Score a visit and it appears here in order.",
+                       actionTitle: "Log a visit") { showPicker = true }
+        }
+    }
+
+    private var scopeName: String {
+        "\(selectedSystem?.name ?? "any system")\(shownVersionNumber.map { " version \($0)" } ?? "")"
+    }
+
+    private struct Alternative {
+        var systemID: UUID
+        var versionID: UUID
+        var name: String
+        var count: Int
+    }
+
+    /// Where the ratings are when the chosen system and version has none: another version of the
+    /// same system if there is one, otherwise whichever system ranks the most places.
+    private var alternative: Alternative? {
+        var sameSystem: [Alternative] = []
+        var others: [Alternative] = []
+        for system in systemOptions {
+            for version in model.versions(of: system.id) {
+                let count = model.ranked(scope: .version(systemID: system.id, versionID: version.id)).count
+                guard count > 0 else { continue }
+                let versionName = "version \(version.number)"
+                if system.id == selectedSystem?.id {
+                    sameSystem.append(Alternative(systemID: system.id, versionID: version.id, name: versionName, count: count))
+                } else {
+                    let isCurrent = version.id == system.currentVersionID
+                    others.append(Alternative(systemID: system.id, versionID: version.id,
+                                              name: isCurrent ? system.name : "\(system.name) \(versionName)", count: count))
+                }
+            }
+        }
+        return (sameSystem.isEmpty ? others : sameSystem).max { $0.count < $1.count }
     }
 }
 
@@ -216,6 +372,12 @@ struct RankedRow: View {
     @State private var shown = false
     private var isPodium: Bool { entry.rank <= 3 }
 
+    /// "New American · Hayes Valley · 2 visits".
+    private var detail: String {
+        let visits = entry.completedVisitCount > 1 ? "\(entry.completedVisitCount) visits" : ""
+        return [model.place(for: entry.restaurantID)?.subtitle ?? "", visits].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     var body: some View {
         let place = model.place(for: entry.restaurantID)
         let systemName = model.systemName(entry.revision.systemID)
@@ -225,6 +387,7 @@ struct RankedRow: View {
                 let badge = RoundedRectangle(cornerRadius: Theme.badgeRadius, style: .continuous)
                 Text("\(entry.rank)")
                     .font(.display(.title3, weight: .bold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.5)
                     .foregroundStyle(Theme.onPodium(entry.rank))
                     .frame(width: 42, height: 42)
                     .background { Gloss(shape: badge, strength: 0.45) }
@@ -245,72 +408,36 @@ struct RankedRow: View {
                         .multilineTextAlignment(.leading)
                     if place?.isDemo == true { DemoBadge() }
                 }
-                if let subtitle = place?.subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.footnote).foregroundStyle(Theme.inkSoft)
+                if !detail.isEmpty {
+                    Text(detail).font(.footnote).foregroundStyle(Theme.inkSoft).multilineTextAlignment(.leading)
+                }
+                if showsSystem {
+                    Text("Scored with \(systemName)")
+                        .font(.footnote).foregroundStyle(Theme.inkSoft).multilineTextAlignment(.leading)
                 }
                 if let version = model.versions[entry.revision.versionID] {
                     ScoreBar(version: version, scores: entry.revision.scores, height: 8)
                         .padding(.top, 2)
                 }
-                if entry.completedVisitCount > 1 {
-                    Text("\(entry.completedVisitCount) visits · latest \(entry.visit.visitedOn.visitFormatted)")
-                        .font(.caption).foregroundStyle(Theme.inkSoft)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(spacing: 3) {
-                // The score sits in a round scoop, glossy and coloured for the podium.
-                Text("\(entry.total)")
-                    .font(.display(.title2, weight: .bold).monospacedDigit())
-                    .foregroundStyle(isPodium ? Theme.onPodium(entry.rank) : Theme.ink)
-                    .contentTransition(.numericText())
-                    .frame(width: 54, height: 54)
-                    .background { Gloss(shape: Circle(), strength: 0.45) }
-                    .background(Theme.podium(entry.rank), in: Circle())
-                    .shadow(color: Theme.podiumGlow(entry.rank).opacity(isPodium ? 0.35 : 0.08), radius: 10, y: 5)
-                if showsSystem {
-                    Text(systemName).font(.caption2.weight(.semibold)).foregroundStyle(Theme.inkSoft).lineLimit(1)
-                }
-            }
-            .fixedSize()
+            // The score sits in a round scoop, glossy and coloured for the podium.
+            Text("\(entry.total)")
+                .font(.display(.title2, weight: .bold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .foregroundStyle(isPodium ? Theme.onPodium(entry.rank) : Theme.ink)
+                .contentTransition(.numericText())
+                .frame(width: 54, height: 54)
+                .background { Gloss(shape: Circle(), strength: 0.45) }
+                .background(Theme.podium(entry.rank), in: Circle())
+                .shadow(color: Theme.podiumGlow(entry.rank).opacity(isPodium ? 0.35 : 0.08), radius: 10, y: 5)
         }
-        .card(padding: 14)
+        .card(padding: 12)
         .onAppear { shown = true }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Rank \(entry.rank)\(entry.isTied ? ", tied" : ""). \(model.displayName(for: entry.restaurantID)). \(entry.total) out of 10, \(systemName) system.")
+        .accessibilityLabel("Rank \(entry.rank)\(entry.isTied ? ", tied" : ""). \(model.displayName(for: entry.restaurantID)). \(entry.total) out of 10, \(systemName) system.\(detail.isEmpty ? "" : " \(detail).")\(place?.isDemo == true ? " Demo data, not a real restaurant." : "")")
+        .accessibilityValue(model.versions[entry.revision.versionID].map { ScoreText.spoken(version: $0, scores: entry.revision.scores) } ?? "")
         .accessibilityHint("Opens the restaurant")
-    }
-}
-
-struct FilterMenu: View {
-    var title: String
-    var options: [String]
-    @Binding var selection: String?
-
-    var body: some View {
-        if !options.isEmpty {
-            Menu {
-                Picker(title, selection: $selection) {
-                    Text("Any \(title.lowercased())").tag(String?.none)
-                    ForEach(options, id: \.self) { Text($0).tag(String?.some($0)) }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(selection ?? title)
-                    Image(systemName: "chevron.down").imageScale(.small)
-                }
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                .foregroundStyle(selection == nil ? Theme.ink : Theme.onTint)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 38)
-                .background { Gloss(shape: Capsule(), strength: 0.4) }
-                .background { Capsule().fill(selection == nil ? AnyShapeStyle(Theme.plate) : AnyShapeStyle(Theme.keyGradient)) }
-                .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: 1) }
-                .shadow(color: (selection == nil ? Theme.shadowInk : Theme.cobalt).opacity(selection == nil ? 0.08 : 0.3), radius: 10, y: 5)
-                .animation(Motion.pop, value: selection)
-            }
-            .accessibilityLabel("\(title) filter: \(selection ?? "any")")
-        }
     }
 }

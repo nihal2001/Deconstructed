@@ -7,7 +7,7 @@ How reports reach a moderator, how to act on them, and what has to be set up fir
 1. Someone reports a review or photo from the visit screen, or a person from their profile.
 2. `report_content()` saves the report with a snapshot of the content, so deleting the content afterwards hides nothing.
 3. A Database Webhook calls the `report-notify` Edge Function, which emails `MODERATOR_EMAIL`.
-4. The moderator opens **Profile → Moderation queue** in the app and picks an action. The `moderate` Edge Function carries it out and the report closes.
+4. The moderator opens **Profile → Settings → Moderation queue** in the app and picks an action. The `moderate` Edge Function carries it out and the report closes.
 
 If the email fails, the report is still in the queue. Check the queue daily rather than relying on the email alone.
 

@@ -235,7 +235,12 @@ A calm steel neutral field with one cobalt key voice and a small family of satur
 
 ## Layout
 
-Single-column, glance-first stacks on an iPhone width with native navigation: a five-tab bar, push stacks and sheets. Content sits in glass cards 16pt in from the screen edge with a 16pt base gutter and internal padding (18pt in the key panel). Spacing runs on a small set of steps: 4 inside tags and badges, 8 between chips and inline items, 10 to 12 between stacked lines and rows, 14 between a ring and its badge, 20 between larger groups. Chips and legends wrap onto further lines at large Dynamic Type sizes rather than truncating. Score tiles sit in a two-column grid; numeric score choices use an adaptive grid with a 48pt minimum cell.
+Single-column, glance-first stacks on an iPhone width with native navigation: a five-tab bar, push stacks and sheets. Content sits in glass cards 16pt in from the screen edge with a 16pt base gutter and internal padding (18pt in the key panel). Spacing runs on a small set of steps: 4 inside tags and badges, 8 between chips and inline items, 10 to 12 between stacked lines and rows, 14 between a ring and its badge, 20 between larger groups. Chips and legends wrap onto further lines at large Dynamic Type sizes rather than truncating. Filter and sort chips sit on one line that scrolls to the screen's edges. Scores are chosen from full-width rows, best first; rubrics with more than six levels use an adaptive grid of numbers with a 48pt minimum cell.
+
+Each tab leads with what the person came for and one thing to do about it. Rows that form a plain list share one panel with dividers; a card of its own is for something that stands alone, such as a ranked place, a feed visit or a draft. Standing explanations live behind an info button or a disclosure, and only facts that change how a number reads stay on the page.
+
+### Named Rules
+**The Once Rule.** A total is printed once per group. Where there is a ring, the ring holds it and nothing beside it repeats the number. A count that can be opened is itself the door, not a tile above a row that says the same.
 
 ## Elevation & Depth
 
@@ -272,6 +277,8 @@ Glossy, springy, never flat.
 ### Chips
 - **Style:** 38pt-tall glass capsules with 16pt horizontal padding, ink semibold subheadline text, gloss band and bright edge.
 - **State:** the selected chip fills with the key gradient and white text and pops on the pop spring with a selection haptic. Chips stand in for segmented controls and wrap at large type sizes.
+- **Menus:** a filter chip ends in a chevron and turns cobalt showing its value once set. A sort chip starts with the up-down arrows and always stays glass, because a sort is never "on".
+- **Symbols:** a chip may lead with a symbol when it matches one used elsewhere, such as the map's pins.
 
 ### Tags
 - **Style:** capsules in caption semibold; the tone colour at 13% behind tone-coloured text (10% for neutral). Solid tags fill with the tone colour, add a gloss band and use white text.
@@ -283,10 +290,11 @@ Glossy, springy, never flat.
 - **Shadow Strategy:** panel shadow; a card may tint its glow, or drop it.
 - **Border:** one-point glass edge.
 - **Internal Padding:** 16pt base (12pt for dense scoring cards).
-- **Community score:** a sunk well at 70% instead of glass, so it never reads as your own score.
+- **Community score:** a sunk well at 70% instead of glass, so it never reads as your own score. On a restaurant the two sit side by side, glass for yours and a well for theirs, and criteria are only compared in one table when both used the same system and version.
+- **Row panel:** one glass card with no padding of its own, holding rows split by hairlines inset to the text. Used for settings, people, saved and visited places, criteria and reasons.
 
 ### Key Panel
-The cobalt-to-ocean slab that opens each primary screen (Rankings, Discover, Restaurant, Profile, Sign in). 28pt corners, 18pt padding (24 on sign-in), gloss at 16%, white edge at 40%, key panel glow. Its contents render in the dark colour scheme, so text and glass inside it turn white without per-view overrides.
+The cobalt-to-ocean slab that opens each primary screen (Rankings, Discover, Restaurant, Profile, Ranking Systems and each system, Sign in). When the screen has a primary action about the same thing, such as Log a visit on a restaurant, it sits inside the panel as the white button, so there is never a second cobalt slab. 28pt corners, 18pt padding (24 on sign-in), gloss at 16%, white edge at 40%, key panel glow. Its contents render in the dark colour scheme, so text and glass inside it turn white without per-view overrides.
 
 ### Inputs / Fields
 - **Style:** glass plate in a 16pt continuous rectangle, hairline border, 11pt vertical and 14pt horizontal padding. System search fields are white at 70%.
@@ -296,14 +304,18 @@ The cobalt-to-ocean slab that opens each primary screen (Rankings, Discover, Res
 - **Style:** native navigation bars and a five-tab bar. Titles are SF Pro Rounded, bold 34pt large and semibold 17pt inline, in ink.
 - **Selected tab:** on iOS 26 and later the system Liquid Glass tab bar with the tint. Before that, frosted ultra-thin bars with no hairline, a soft shadow fade above the tab bar, and the selected icon sitting white on a glossy cobalt capsule (48 by 30pt, #3A6BF0 to key-ocean) with its label in tint below.
 
+- **Toolbar:** each tab keeps at most one action at the top right: Log a visit on Rankings, Find people on Friends, Settings on Profile. Managing something (edit, archive, delete) goes in the toolbar, not in buttons above the content.
+
 ### Score Bar, Ring and Allocation Strip (signature)
-The rubric made visible. The score bar is one glossy capsule per earned point in its criterion's colour, closed up with empty slots holding the remaining width so lengths compare across rows; points spring in one after another (fill spring, 35ms stagger capped at 0.4s). The score ring bends the same points into round-capped arcs with a gloss line, sweeping round 0.12s apart, with the heavy total in the middle over a faint sunk-well track. The allocation strip shows each criterion's maximum as a glossy capsule with a dot-and-name legend below.
+The rubric made visible. The score bar is one glossy capsule per earned point in its criterion's colour, closed up with empty slots holding the remaining width so lengths compare across rows; points spring in one after another (fill spring, 35ms stagger capped at 0.4s). The score ring bends the same points into round-capped arcs with a gloss line, sweeping round 0.12s apart, with the heavy total in the middle over a faint sunk-well track. Use the ring where there is room for it, beside the system's name; use the bar in lists, where lengths compare down the page. They don't appear together, because they draw the same points. The allocation strip shows each criterion's maximum as a glossy capsule with a dot-and-name legend below.
 
 ### Podium Rows
-Rankings rows are glass cards holding a 42pt rank badge (14pt corners) and a 54pt round score scoop, both glossy and coloured coral, cyan or cobalt for ranks 1 to 3, steel below, with their own glow. Tied ranks share a scoop and say "tied" beneath it. Badges pop in on appear.
+Rankings rows are glass cards holding a 42pt rank badge (14pt corners) and a 54pt round score scoop, both glossy and coloured coral, cyan or cobalt for ranks 1 to 3, steel below, with their own glow. Tied ranks share a scoop and say "tied" beneath it. A filtered list says what its ranks are within. Badges pop in on appear.
 
 ### Score Tiles
-Choosing a level is tapping a 16pt-cornered glass tile with a hairline border. Selected tiles tint to their criterion colour at 14%, take a two-point border in that colour, glow, and pop to 103% (numeric grid cells fill solid and pop to 108%). Each selection fires a selection haptic.
+Choosing a level is tapping a full-width, 16pt-cornered glass row with a hairline border: the points in a circle, the label, then what it means. Selected rows tint to their criterion colour at 14%, take a two-point border in that colour, glow and show a check (numeric grid cells fill solid and pop to 108%). Rows tighten, then fall back to two columns, on a small phone. At large text sizes the slide scrolls, because a description is never cut off or hidden. Each selection fires a selection haptic.
+
+A row of capsules above the slides shows every step: a criterion is outlined in its colour until it is scored, then filled with its points inside.
 
 ### Map Pins
 Round badges, 32pt (44pt when selected) with a white ring and a bold white SF Symbol: cobalt for want-to-try, coral for search results, green for visited. A selected pin inverts to white with the pin's colour as ring and glyph, and every pin glows in its own colour. The Google basemap is a pale steel world with cobalt-tinted water, aqua parks, and coral- and violet-tinted major roads, with points of interest and transit hidden.

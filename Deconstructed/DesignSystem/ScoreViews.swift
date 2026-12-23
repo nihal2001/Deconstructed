@@ -239,32 +239,81 @@ struct BreakdownRow: View {
     }
 }
 
-/// A full, self-explaining rating: badge, bar and breakdown, resolved from a revision.
+/// A score with its name beside it: the ring holds the total, so nothing next to it repeats
+/// the number. Use this wherever there is room for a ring, and `ScoreBadge` where there isn't.
+struct ScoreHeader: View {
+    var version: SystemVersion
+    var scores: [UUID: Int]
+    var total: Int?
+    var systemName: String
+    var isCustom = false
+    /// Adds "v2" when the version matters.
+    var showsVersion = false
+    /// One more line, such as the date of the visit.
+    var caption: String?
+    var diameter: CGFloat = 72
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            ScoreRing(version: version, scores: scores, total: total, diameter: diameter)
+            VStack(alignment: .leading, spacing: 3) {
+                FlowLayout(spacing: 6) {
+                    Text(systemName).font(.display(.headline)).foregroundStyle(Theme.ink)
+                    if isCustom { Tag(text: "Custom", tone: .saved) }
+                    if showsVersion { Tag(text: "v\(version.number)") }
+                }
+                Text(status).font(.footnote).foregroundStyle(Theme.inkSoft)
+                if let caption { Text(caption).font(.footnote).foregroundStyle(Theme.inkSoft) }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var status: String {
+        total == nil
+            ? "\(RatingEngine.answeredCount(scores: scores, version: version)) of \(version.criteria.count) criteria scored"
+            : "out of \(RankingRules.totalPoints)"
+    }
+
+    private var spoken: String {
+        let score = total.map { "\($0) out of \(RankingRules.totalPoints)" } ?? "No score yet, \(status)"
+        return [score, "\(systemName) system", isCustom ? "custom" : nil,
+                showsVersion ? "version \(version.number)" : nil, caption].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// A full, self-explaining rating resolved from a revision: the ring with the total and the
+/// system's name, then each criterion. The total is printed once.
 struct RatingSummary: View {
     @Environment(AppModel.self) private var model
     var revision: RatingRevision
     var size: ScoreBadge.Size = .regular
     var showsDescriptions = true
+    /// False leaves only the header, for a page that shows the breakdown separately.
+    var showsBreakdown = true
+    var caption: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 14) {
-                if size != .compact, let version = model.versions[revision.versionID] {
-                    ScoreRing(version: version, scores: revision.scores, total: revision.total,
-                              diameter: size == .large ? 92 : 66)
-                }
-                ScoreBadge(total: revision.total, systemName: model.systemName(revision.systemID), size: size,
-                           isCustom: model.systems[revision.systemID].map { !$0.isStandard } ?? false)
-                Spacer(minLength: 0)
-                if let version = model.versions[revision.versionID], version.number > 1 || !isCurrent(version) {
-                    Tag(text: "v\(version.number)")
-                        .accessibilityLabel("Version \(version.number) of this system")
-                }
-            }
+        let isCustom = model.systems[revision.systemID].map { !$0.isStandard } ?? false
+        VStack(alignment: .leading, spacing: 14) {
             if let version = model.versions[revision.versionID] {
-                ScoreBar(version: version, scores: revision.scores)
-                BreakdownList(version: version, scores: revision.scores, showsDescriptions: showsDescriptions)
+                if size == .compact {
+                    ScoreBadge(total: revision.total, systemName: model.systemName(revision.systemID), size: size, isCustom: isCustom)
+                    ScoreBar(version: version, scores: revision.scores)
+                } else {
+                    ScoreHeader(version: version, scores: revision.scores, total: revision.total,
+                                systemName: model.systemName(revision.systemID), isCustom: isCustom,
+                                showsVersion: version.number > 1 || !isCurrent(version), caption: caption,
+                                diameter: size == .large ? 88 : 66)
+                }
+                if showsBreakdown {
+                    BreakdownList(version: version, scores: revision.scores, showsDescriptions: showsDescriptions)
+                }
             } else {
+                ScoreBadge(total: revision.total, systemName: model.systemName(revision.systemID), size: size, isCustom: isCustom)
                 Text("The criteria for this rating aren't available.")
                     .font(.footnote)
                     .foregroundStyle(Theme.inkSoft)
@@ -335,7 +384,13 @@ struct CommunityScoreCard: View {
 
 /// "Food 5 · Service 2 · Value 2 · Atmosphere 1" as a coloured allocation strip.
 struct AllocationStrip: View {
+    @Environment(\.colorScheme) private var colorScheme
     var criteria: [Criterion]
+    /// Turn off only where the names and points are printed right beside the strip.
+    var showsLegend = true
+
+    /// Cobalt and violet all but vanish on the key panel, so there each piece gets a white edge.
+    private var edge: Double { colorScheme == .dark ? 0.8 : 0 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -346,6 +401,7 @@ struct AllocationStrip: View {
                         Capsule()
                             .fill(Theme.criterionColor(index))
                             .overlay { Gloss(shape: Capsule(), strength: 0.4) }
+                            .overlay { Capsule().strokeBorder(.white.opacity(edge), lineWidth: 1) }
                             .frame(width: max(0, proxy.size.width * CGFloat(criterion.maxPoints) / CGFloat(total) - 2))
                     }
                     Spacer(minLength: 0)
@@ -354,13 +410,17 @@ struct AllocationStrip: View {
             .frame(height: 10)
             .accessibilityHidden(true)
 
-            FlowLayout(spacing: 6) {
-                ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
-                    HStack(spacing: 5) {
-                        Circle().fill(Theme.criterionColor(index)).frame(width: 8, height: 8)
-                        Text("\(criterion.name.isBlank ? "Unnamed" : criterion.name) \(criterion.maxPoints)")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.ink)
+            if showsLegend {
+                FlowLayout(spacing: 12, lineSpacing: 6) {
+                    ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
+                        HStack(spacing: 5) {
+                            Circle().fill(Theme.criterionColor(index))
+                                .overlay { Circle().strokeBorder(.white.opacity(edge), lineWidth: 1) }
+                                .frame(width: 8, height: 8)
+                            Text("\(criterion.name.isBlank ? "Unnamed" : criterion.name) \(criterion.maxPoints)")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Theme.ink)
+                        }
                     }
                 }
             }
@@ -373,6 +433,8 @@ struct AllocationStrip: View {
 /// Wraps children onto as many lines as needed, so chips survive large Dynamic Type sizes.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    /// The gap between lines, when it should differ from the gap between items.
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         arrange(width: proposal.width ?? .infinity, subviews: subviews).size
@@ -392,7 +454,7 @@ struct FlowLayout: Layout {
             let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if x > 0, x + size.width > width {
                 x = 0
-                y += rowHeight + spacing
+                y += rowHeight + (lineSpacing ?? spacing)
                 rowHeight = 0
             }
             origins.append(CGPoint(x: x, y: y))

@@ -5,6 +5,15 @@ enum AppTab: Hashable {
     case discover, map, rankings, friends, profile
 }
 
+/// How far a save has got. It is several requests, so one can fail after others went through,
+/// and trying again must carry on rather than start over.
+enum VisitSaveProgress {
+    /// The visit exists now, with the photos stored so far.
+    case stored(Visit)
+    /// The first photo still waiting has been uploaded.
+    case uploadedPhoto
+}
+
 struct RatingInput {
     var versionID: UUID
     var scores: [UUID: Int]
@@ -36,12 +45,18 @@ final class AppModel {
     /// Provider content, held in memory for this launch only.
     private(set) var places: [String: Place] = [:]
     private(set) var placeLoadError: PlacesError?
+    /// Places the provider no longer lists. Only these are affected, so other lookups carry on.
+    private(set) var unavailablePlaceIDs: Set<String> = []
     /// Changing this makes rows retry a failed place lookup.
     private(set) var placeReloadToken = 0
 
     var selectedTab: AppTab = .discover
+    /// A tab asked to go back to its first screen. The tab clears this once it has.
+    var tabToReset: AppTab?
     /// Set by "View on map": the Map tab centres on and selects this place.
     var mapFocusPlaceID: String?
+    /// Set by "Show on map" on a list of results: the Map tab frames what was already found.
+    var mapShowsResults = false
     var toast: String?
     /// Whether this account sees the moderation queue. The backend enforces it either way.
     private(set) var isModerator = false
@@ -141,6 +156,8 @@ final class AppModel {
         visits = []
         isModerator = false
         discovery.reset()
+        location.manualArea = nil
+        location.forgetRecentAreas()
         selectedTab = .discover
         phase = .signedOut
     }
@@ -218,12 +235,22 @@ final class AppModel {
 
     /// Publishes a draft. For a standard system this creates the user's personal copy, puts
     /// the standard one away, and moves the default across so nothing changes underfoot.
+    ///
+    /// `copy` is the draft an earlier attempt already saved for a new system or a standard one,
+    /// so trying again after a failure doesn't leave another behind.
     @discardableResult
-    func publishSystem(_ draft: SystemDraft, for system: RankingSystem?) async throws -> RankingSystem {
+    func publishSystem(_ draft: SystemDraft, for system: RankingSystem?, into copy: RankingSystem? = nil) async throws -> RankingSystem {
         let issues = SystemValidator.issues(for: draft)
         if let issue = issues.first { throw BackendError.invalid(issue.message) }
 
-        let target = (system?.isStandard ?? true) ? try await saveSystemDraft(draft, for: system) : system!
+        let target: RankingSystem
+        if let system, !system.isStandard {
+            target = system
+        } else if let copy {
+            target = copy
+        } else {
+            target = try await saveSystemDraft(draft, for: system)
+        }
         merge(try await backend.publish(systemID: target.id, draft: draft))
 
         if let system, system.isStandard {
@@ -293,7 +320,21 @@ final class AppModel {
     }
 
     func displayName(for restaurantID: UUID) -> String {
-        place(for: restaurantID)?.name ?? (placeLoadError == nil ? "Loading…" : "Name unavailable")
+        place(for: restaurantID)?.name ?? (isLoadingName(of: restaurantID) ? "Loading…" : "Name unavailable")
+    }
+
+    /// Whether a name is still on its way, rather than missing for good or held up by an error.
+    func isLoadingName(of restaurantID: UUID) -> Bool {
+        isLoadingName(placeID: restaurants[restaurantID]?.providerPlaceID ?? "")
+    }
+
+    func isLoadingName(placeID: String) -> Bool {
+        places[placeID]?.name == nil && loadError(placeID: placeID) == nil
+    }
+
+    /// What stopped this place from loading: its own problem first, then one that affects them all.
+    func loadError(placeID: String) -> PlacesError? {
+        unavailablePlaceIDs.contains(placeID) ? .notFound : placeLoadError
     }
 
     func remember(_ loaded: [Place]) {
@@ -321,7 +362,7 @@ final class AppModel {
         if let cached = places[placeID], cached.level >= level, level != .location || cached.coordinate != nil {
             return cached
         }
-        if placeLoadError != nil, session == nil { return places[placeID] }
+        if loadError(placeID: placeID) != nil, session == nil { return places[placeID] }
 
         let key = "\(placeID)|\(level.rawValue)"
         if let running = placeTasks[key] { return await running.value }
@@ -334,6 +375,9 @@ final class AppModel {
                 } catch PlacesError.localLimitReached(let retryAfter) where session == nil && retryAfter <= Self.longestPlaceWait {
                     // Rows keep showing "Loading…" and fill in when the minute resets.
                     await self.waitForPlaceLimit(retryAfter)
+                } catch PlacesError.notFound {
+                    self.unavailablePlaceIDs.insert(placeID)
+                    return self.places[placeID]
                 } catch {
                     if reportsErrors { self.placeLoadError = (error as? PlacesError) ?? .other(error.localizedDescription) }
                     return self.places[placeID]
@@ -353,6 +397,7 @@ final class AppModel {
 
     func retryPlaceLoads() {
         placeLoadError = nil
+        unavailablePlaceIDs = []
         placeReloadToken += 1
     }
 
@@ -416,7 +461,8 @@ final class AppModel {
     /// The rating is validated here first and again by the backend, which owns the total.
     @discardableResult
     func saveVisit(existing: Visit?, place: Place, details: VisitDetails, rating: RatingInput?,
-                   newPhotos: [Data] = [], removedPhotoIDs: [UUID] = []) async throws -> Visit {
+                   newPhotos: [Data] = [], removedPhotoIDs: [UUID] = [],
+                   onProgress: (VisitSaveProgress) -> Void = { _ in }) async throws -> Visit {
         if let rating {
             guard let version = versions[rating.versionID] else { throw BackendError.notFound }
             let issues = RatingEngine.issues(scores: rating.scores, version: version, requireComplete: rating.complete)
@@ -431,11 +477,15 @@ final class AppModel {
             visit = try await backend.createVisit(restaurantID: ref.id, details: details)
         }
         upsert(visit)
+        onProgress(.stored(visit))
         for id in removedPhotoIDs {
             visit = try await backend.removePhoto(visitID: visit.id, photoID: id)
         }
         for data in newPhotos {
             visit = try await backend.addPhoto(visitID: visit.id, jpeg: data)
+            upsert(visit)
+            onProgress(.uploadedPhoto)
+            onProgress(.stored(visit))
         }
         if let rating {
             visit = try await backend.saveRating(visitID: visit.id, versionID: rating.versionID,
@@ -528,8 +578,20 @@ final class AppModel {
 
     // MARK: Navigation helpers
 
+    /// Switches to a tab's first screen, not to whatever page was left open in it.
+    func openRoot(of tab: AppTab) {
+        tabToReset = tab
+        selectedTab = tab
+    }
+
     func showOnMap(placeID: String) {
         mapFocusPlaceID = placeID
+        selectedTab = .map
+    }
+
+    /// Shows the loaded search results on the map. Sends no search.
+    func showResultsOnMap() {
+        mapShowsResults = true
         selectedTab = .map
     }
 }

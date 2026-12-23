@@ -10,13 +10,15 @@ Prices and policies were checked on **7 October 2026** against the pages linked 
 |---|---|---|---|
 | Typing in search (3+ characters, after a 350 ms pause) | Autocomplete (New) with a session token | Autocomplete Requests, or free when the session ends in a details request | – |
 | Tapping a suggestion | Place Details with the same session token, which closes the session | Place Details Pro | ID, name, coordinate, address, types, address components |
-| Pressing Search on the keyboard | Text Search (New) | Text Search Pro | same six fields |
+| Pressing Search on the keyboard, or tapping **Search “…”**, **Search again**, a recent search or a cuisine | Text Search (New) | Text Search Pro | same six fields |
 | Tapping **Search this area** on the map | Text Search (New), the screen split into a 3 × 3 grid, up to 20 results per tile | Text Search Pro, **nine per tap** | same six fields |
+| Tapping **Search this area** on Discover | Nearby results around the chosen point: the same request, not split | Text Search Pro, one per tap | same six fields |
+| Sorting or filtering loaded results, or **Show on map** | **nothing** | – | – |
 | Opening a result from a search | none: the search already returned what the profile header needs | – | – |
 | Opening a map tile: tapping a pin, or swiping to a card in a group | Place Details, once per place per launch | Place Details Enterprise | the six core fields plus price level, website, phone, current opening hours. The tile shows the price level, and the restaurant page then needs no further request |
-| Tapping **Show hours and contact details** on a restaurant page not opened from the map | Place Details | Place Details Enterprise | adds price level, website, phone, current opening hours |
+| Tapping **Show hours, phone and website** on a restaurant page not opened from the map | Place Details | Place Details Enterprise | adds price level, website, phone, current opening hours |
 | Map tab drawing a saved or visited pin with no fresh coordinate | Place Details | Place Details Essentials | ID, coordinate |
-| A row in Rankings, Saved or the feed whose name isn't in memory | Place Details | Place Details Pro | the six core fields |
+| A row in Rankings, Visited, Want to try, the feed, Discover's saved places and unfinished rating, or the Log a visit picker whose name isn't in memory | Place Details | Place Details Pro | the six core fields |
 | Panning or zooming the map | **nothing** | – | – |
 
 Never requested: photos, ratings, review text, editorial summaries. Photos in the app are the user's own.
@@ -75,7 +77,7 @@ For one fairly active user: 20 search sessions, 8 "Search this area", 30 app lau
 | Map tiles opened | 20 | Details Enterprise |
 | Hours and contact | 5 | Details Enterprise |
 
-Roughly 264 Details Pro, 78 Text Search Pro, 24 Autocomplete, 25 Essentials and 25 Enterprise requests. About 19 such users fit inside the monthly free allowance for Details Pro; past that, each costs about $4.50 a month in Details Pro and about $2.50 in Text Search Pro (about 64 users fit inside its free allowance), plus about $0.50 in Details Enterprise (about 40 users fit inside its free allowance of 1,000) and well under $0.50 for everything else. **Name lookups and map searches dominate.**
+Roughly 264 Details Pro, 78 Text Search Pro, 24 Autocomplete, 25 Essentials and 25 Enterprise requests. About 19 such users fit inside the monthly free allowance for Details Pro; past that, each costs about $4.50 a month in Details Pro and about $2.50 in Text Search Pro (about 64 users fit inside its free allowance), plus about $0.50 in Details Enterprise (about 40 users fit inside its free allowance of 1,000) and well under $0.50 for everything else. **Name lookups and map searches dominate.** The estimate predates Discover's landing list and the one-tap cuisine and recent searches: the list looks up as many as four names on a launch where no other list was opened (up to about 80 more Details Pro a month for this user), and each one-tap search is one more Text Search Pro.
 
 ## If name lookups get expensive
 
@@ -91,7 +93,7 @@ In order of effort:
 - Places content is shown on a Google map. The live Map tab uses the Maps SDK for iOS; `GoogleMapView` pads the map so the Google logo is never covered by the preview card.
 - Where listing content appears off the map (search results, suggestions, the restaurant profile), `ProviderAttribution` shows the text "Google Maps" in a neutral style, plus any third-party attribution the place returns.
 - The demo has no key and no Google content, so it uses Apple's map and labels every listing as demo.
-- Profile → About and attributions links Google's terms and privacy policy and shows the SDK's open-source licences.
+- Profile → Settings → About and attributions links Google's terms and privacy policy and shows the SDK's open-source licences.
 - **Still required before release:** your own Terms of Use and Privacy Policy that incorporate Google's terms and disclose use of Google Maps Platform. See the README's unfinished list.
 
 ## Quotas, limits and monitoring
@@ -104,7 +106,7 @@ Set these in Google Cloud Console; the app cannot.
 4. **Billing → Budgets & alerts**: a monthly budget with alerts at 50%, 90% and 100%.
 5. Consider App Check for the Places SDK so the key can't be used outside your app.
 
-On the device, `RequestMonitor` enforces `PLACES_MAX_REQUESTS_PER_MINUTE` (60) and `PLACES_MAX_REQUESTS_PER_DAY` (400) from `Config/App.xcconfig`, counts requests by SKU, and shows them under Profile → Search usage in Debug builds. It is a guard against bugs and loops, not a security control.
+On the device, `RequestMonitor` enforces `PLACES_MAX_REQUESTS_PER_MINUTE` (60) and `PLACES_MAX_REQUESTS_PER_DAY` (400) from `Config/App.xcconfig`, counts requests by SKU, and shows them under Profile → Settings → Search usage in Debug builds. It is a guard against bugs and loops, not a security control.
 
 The per-minute cap is 60 because a Rankings list asks for all its names at once, since A–Z order within ties needs them, and each map search uses nine requests. A longer list isn't an error: lookups wait for the minute to reset and rows fill in by themselves. Names are never stored, because Google's terms only allow place IDs to be kept. The daily cap of 400 stops lookups until the next day, and the app says so.
 

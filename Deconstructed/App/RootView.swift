@@ -132,6 +132,8 @@ enum Route: Hashable {
     case user(UserProfile)
     case rankingSystems
     case system(UUID)
+    /// The full Want to try and Visited lists.
+    case saved, visited
 }
 
 extension View {
@@ -143,6 +145,8 @@ extension View {
             case .user(let profile): UserProfileView(user: profile)
             case .rankingSystems: RankingSystemsView()
             case .system(let id): SystemDetailView(systemID: id)
+            case .saved: SavedListView()
+            case .visited: VisitedListView()
             }
         }
     }

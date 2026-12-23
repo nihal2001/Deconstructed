@@ -1,526 +1,274 @@
-import Charts
-import GoogleMaps
 import SwiftUI
 
+/// Screens that are only reached from the Profile tab. All are registered at its root.
+enum ProfileDestination: Hashable {
+    case settings, visibility, demoTools, blocked, moderation, legal, licences
+    case scored(systemID: UUID, versionID: UUID, total: Int)
+    #if DEBUG
+    case usage
+    #endif
+}
+
+/// Your record: who you are, your places and how you score. Everything else is in Settings.
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showEdit = false
-    @State private var confirmSignOut = false
-    @State private var confirmDelete = false
-    @State private var distributionSystemID: UUID?
-
-    private enum Destination: Hashable {
-        case visited, saved, legal, blocked, moderation
-        #if DEBUG
-        case usage
-        #endif
-    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let profile = model.profile { header(profile) }
-                    stats
-                    distribution
-                    lists
-                    privacy
-                    settings
-                    if model.isDemo { demoTools }
-                    account
+                    places
+                    ScoreSpreadCard()
                 }
                 .padding(Theme.spacing)
             }
             .screenBackground()
             .navigationTitle("Profile")
-            .appRoutes()
-            .navigationDestination(for: Destination.self) { destination in
-                switch destination {
-                case .visited: VisitedListView()
-                case .saved: SavedListView()
-                case .legal: LegalView()
-                case .blocked: BlockedPeopleView()
-                case .moderation: ModerationQueueView()
-                #if DEBUG
-                case .usage: UsageView()
-                #endif
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink(value: ProfileDestination.settings) {
+                        Label("Settings", systemImage: "gearshape")
+                    }
                 }
             }
-            .sheet(isPresented: $showEdit) { EditProfileSheet() }
+            .appRoutes()
+            .navigationDestination(for: ProfileDestination.self, destination: screen)
+            .sheet(isPresented: $showEdit) {
+                if let profile = model.profile { EditProfileSheet(profile: profile) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func screen(_ destination: ProfileDestination) -> some View {
+        switch destination {
+        case .settings: SettingsView()
+        case .visibility: DefaultVisibilityView()
+        case .demoTools: DemoToolsView()
+        case .blocked: BlockedPeopleView()
+        case .moderation: ModerationQueueView()
+        case .legal: LegalView()
+        case .licences: LicencesView()
+        case .scored(let systemID, let versionID, let total):
+            ScoredListView(systemID: systemID, versionID: versionID, total: total)
+        #if DEBUG
+        case .usage: UsageView()
+        #endif
         }
     }
 
     // MARK: Sections
 
     private func header(_ profile: UserProfile) -> some View {
-        HStack(spacing: 14) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
             Avatar(profile: profile, size: 64)
             VStack(alignment: .leading, spacing: 2) {
                 Text(profile.displayName).font(.display(.title2, weight: .bold)).foregroundStyle(Theme.ink)
                 Text("@\(profile.username)").font(.subheadline).foregroundStyle(Theme.inkSoft)
             }
-            Spacer()
-            Button {
-                showEdit = true
-            } label: {
-                Text("Edit")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.tint)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 44)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            editButton
         }
         .hero()
     }
 
-    private var stats: some View {
-        HStack(spacing: 10) {
-            StatTile(value: model.visitedRestaurantIDs.count, label: "Visited", symbol: "checkmark.circle.fill", tint: Theme.positive)
-            StatTile(value: model.saved.count, label: "Want to try", symbol: "bookmark.fill", tint: Theme.saved)
-            StatTile(value: model.visits.filter(\.isCompleted).count, label: "Ratings", symbol: "star.fill", tint: Theme.tint)
+    /// Solid white, because the interactive cobalt can't be read on the key panel.
+    private var editButton: some View {
+        Button {
+            showEdit = true
+        } label: {
+            Text("Edit")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.tint)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.white, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.squish)
+        .fixedSize()
+        .accessibilityLabel("Edit profile")
     }
 
-    @ViewBuilder
-    private var distribution: some View {
-        let options = model.mySystems.filter { model.hasRatings($0) }
-        let system = options.first { $0.id == distributionSystemID }
-            ?? options.first { $0.id == model.defaultSystem?.id } ?? options.first
-        let scope: SystemScope? = system.flatMap { system in
-            system.currentVersionID.map { .version(systemID: system.id, versionID: $0) }
-        }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                SectionTitle("Score distribution")
-                if options.count > 1 {
-                    Picker("System", selection: Binding(get: { system?.id }, set: { distributionSystemID = $0 })) {
-                        ForEach(options) { Text($0.name).tag(UUID?.some($0.id)) }
-                    }
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                }
+    private var places: some View {
+        let visited = model.visitedRestaurantIDs.count
+        let ratings = model.visits.filter(\.isCompleted).count
+        let saved = model.saved.count
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            NavigationLink(value: Route.visited) {
+                PlaceTile(value: visited, label: "Visited", caption: "\(ratings) rating\(ratings == 1 ? "" : "s")",
+                          symbol: "checkmark.circle.fill", tint: Theme.positive)
             }
-            if let system, let scope {
-                let buckets = RankingEngine.distribution(of: model.ranked(scope: scope))
-                Chart(Array(buckets.enumerated()), id: \.offset) { total, count in
-                    BarMark(x: .value("Total", "\(total)"), y: .value("Restaurants", count))
-                        .foregroundStyle(total >= 9 ? Theme.coral : total >= 7 ? Theme.cobalt
-                                         : total >= 4 ? Theme.violet : Theme.hairline)
-                        .cornerRadius(8)
-                        .accessibilityLabel("\(total) out of 10")
-                        .accessibilityValue("\(count) restaurant\(count == 1 ? "" : "s")")
-                }
-                .chartYAxis {
-                    AxisMarks(values: .automatic(desiredCount: 3)) { AxisGridLine(); AxisValueLabel() }
-                }
-                .frame(height: 140)
-                Text("Latest \(system.name) score for each restaurant, current version. Other systems are counted separately.")
-                    .font(.caption).foregroundStyle(Theme.inkSoft)
-            } else {
-                Text("Rate a few places and the spread of your scores appears here.")
-                    .font(.subheadline).foregroundStyle(Theme.inkSoft)
+            NavigationLink(value: Route.saved) {
+                PlaceTile(value: saved, label: "Want to try", caption: "Saved places",
+                          symbol: "bookmark.fill", tint: Theme.saved)
             }
         }
-        .card()
-    }
-
-    private var lists: some View {
-        VStack(spacing: 0) {
-            NavigationLink(value: Destination.visited) {
-                SettingsRow(symbol: "checkmark.circle", title: "Visited restaurants", detail: "\(model.visitedRestaurantIDs.count)")
-            }
-            Divider()
-            NavigationLink(value: Destination.saved) {
-                SettingsRow(symbol: "bookmark", title: "Saved · want to try", detail: "\(model.saved.count)")
-            }
-        }
-        .buttonStyle(.plain)
-        .card(padding: 4)
-    }
-
-    private var privacy: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Privacy", detail: "The starting visibility for new reviews. You can change it on each visit.")
-            SegmentedChips(title: "Default review visibility", options: Array(Visibility.allCases), selection: Binding(
-                get: { model.profile?.defaultVisibility ?? .followers },
-                set: { newValue in
-                    Task {
-                        do { try await model.updateProfile { $0.defaultVisibility = newValue } }
-                        catch { model.toast = error.localizedDescription }
-                    }
-                })) { $0.title }
-            ForEach(Visibility.allCases) { option in
-                Label {
-                    Text("\(Text(option.title).fontWeight(.semibold)): \(option.detail)")
-                } icon: {
-                    Image(systemName: option.symbol)
-                }
-                .font(.footnote)
-                .foregroundStyle(Theme.inkSoft)
-            }
-            Text("Anyone can follow you, and followers can read your followers-only reviews. Remove a follower from the Friends tab at any time.")
-                .font(.caption).foregroundStyle(Theme.inkSoft)
-        }
-        .card()
-    }
-
-    private var settings: some View {
-        VStack(spacing: 0) {
-            NavigationLink(value: Route.rankingSystems) {
-                SettingsRow(symbol: "slider.horizontal.3", title: "Ranking Systems", detail: model.defaultSystem?.name ?? "")
-            }
-            Divider()
-            #if DEBUG
-            NavigationLink(value: Destination.usage) {
-                SettingsRow(symbol: "gauge.with.dots.needle.33percent", title: "Search usage", detail: "\(model.environment.monitor.todayTotal) today")
-            }
-            Divider()
-            #endif
-            NavigationLink(value: Destination.blocked) {
-                SettingsRow(symbol: "hand.raised", title: "Blocked people", detail: "")
-            }
-            if model.isModerator {
-                Divider()
-                NavigationLink(value: Destination.moderation) {
-                    SettingsRow(symbol: "flag", title: "Moderation queue", detail: "")
-                }
-            }
-            Divider()
-            NavigationLink(value: Destination.legal) {
-                SettingsRow(symbol: "doc.text", title: "About and attributions", detail: "")
-            }
-        }
-        .buttonStyle(.plain)
-        .card(padding: 4)
-    }
-
-    private var demoTools: some View {
-        @Bindable var controls = model.environment.demoControls
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack { SectionTitle("Demo tools"); DemoBadge() }
-            Toggle("Simulate search quota exhausted", isOn: $controls.simulateQuotaExhausted)
-            Toggle("Simulate no network", isOn: $controls.simulateOffline)
-            Text("Use these to see how search, saving and logging behave when things fail.")
-                .font(.caption).foregroundStyle(Theme.inkSoft)
-            AsyncButton("Reset demo data") { await model.resetDemo() }
-                .buttonStyle(.secondary)
-        }
-        .font(.subheadline)
-        .tint(Theme.tint)
-        .card()
-    }
-
-    private var account: some View {
-        VStack(spacing: 10) {
-            Button("Sign out") { confirmSignOut = true }
-                .buttonStyle(.secondary)
-            Button("Delete account", role: .destructive) { confirmDelete = true }
-                .buttonStyle(.secondary(tint: Theme.tint))
-        }
-        .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out") { Task { await model.signOut() } }
-        }
-        .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            AsyncButton("Delete account and all my data", role: .destructive) {
-                try await model.deleteAccount()
-            }
-        } message: {
-            Text("This permanently removes your profile, visits, ratings, photos, saved places, custom ranking systems and follows. It can't be undone. You'll be asked to confirm with Apple.")
-        }
+        .buttonStyle(.squish)
+        .fixedSize(horizontal: false, vertical: true) // both tiles as tall as the taller one
     }
 }
 
-struct StatTile: View {
+/// A count that opens the list it counts.
+private struct PlaceTile: View {
     var value: Int
     var label: String
+    var caption: String
     var symbol: String
     var tint: Color
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: symbol).font(.subheadline).foregroundStyle(tint).accessibilityHidden(true)
-            Text("\(value)").font(.display(.title, weight: .heavy).monospacedDigit()).foregroundStyle(Theme.ink).contentTransition(.numericText())
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+            HStack {
+                Image(systemName: symbol).font(.subheadline).foregroundStyle(tint)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+            }
+            Text("\(value)")
+                .font(.display(.title, weight: .heavy).monospacedDigit())
+                .foregroundStyle(Theme.ink)
+                .contentTransition(.numericText())
+            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            Text(caption).font(.caption).foregroundStyle(Theme.inkSoft)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .plate(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct SettingsRow: View {
-    var symbol: String
-    var title: String
-    var detail: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.tint)
-                .frame(width: 30, height: 30)
-                .background(Theme.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-                .accessibilityHidden(true)
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
-            Spacer()
-            Text(detail).font(.subheadline).foregroundStyle(Theme.inkSoft)
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 14)
+        .multilineTextAlignment(.leading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .card(padding: 14)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label), \(value) restaurant\(value == 1 ? "" : "s"), \(caption)")
     }
 }
 
-struct EditProfileSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var displayName = ""
-    @State private var username = ""
-    @State private var errorMessage: String?
-    @State private var isSaving = false
+// MARK: - Score spread
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Name") {
-                    TextField("Display name", text: $displayName)
-                }
-                .listRowBackground(Theme.fill)
-                Section {
-                    TextField("username", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Username")
-                } footer: {
-                    Text("3–24 characters: lowercase letters, numbers, dots and underscores. This is how people find you.")
-                }
-                .listRowBackground(Theme.fill)
-                if let errorMessage {
-                    Section { Text(errorMessage).foregroundStyle(Theme.warning) }
-                        .listRowBackground(Theme.fill)
-                }
-            }
-            .partialSheetBackground()
-            .navigationTitle("Edit profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.disabled(isSaving || displayName.isBlank || username.trimmed.count < 3)
-                }
-            }
-            .onAppear {
-                displayName = model.profile?.displayName ?? ""
-                username = model.profile?.username ?? ""
-            }
-        }
-        .presentationDetents([.medium])
+/// How many restaurants sit at each score, for one system's current version. Each bar opens
+/// the restaurants behind it.
+private struct ScoreSpreadCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var chosenSystemID: UUID?
+
+    private var options: [RankingSystem] { model.mySystems.filter { model.hasRatings($0) } }
+
+    private var system: RankingSystem? {
+        options.first { $0.id == chosenSystemID } ?? options.first { $0.id == model.defaultSystem?.id } ?? options.first
     }
 
-    private func save() {
-        let cleaned = username.trimmed.lowercased()
-        guard cleaned.range(of: "^[a-z0-9_.]{3,24}$", options: .regularExpression) != nil else {
-            errorMessage = "Usernames are 3–24 characters: lowercase letters, numbers, dots and underscores."
-            return
-        }
-        isSaving = true
-        Task {
-            defer { isSaving = false }
-            do {
-                try await model.updateProfile {
-                    $0.displayName = displayName.trimmed
-                    $0.username = cleaned
-                }
-                dismiss()
-            } catch {
-                errorMessage = error.localizedDescription
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionTitle("Your scores")
+                if options.count > 1 { systemMenu }
+            }
+            if let system, let versionID = system.currentVersionID {
+                spread(of: system, versionID: versionID)
+            } else {
+                note("Rate a few places and the spread of your scores appears here.")
             }
         }
+        .card()
+    }
+
+    private var systemMenu: some View {
+        Picker("System", selection: Binding(get: { system?.id }, set: { chosenSystemID = $0 })) {
+            ForEach(options) { Text($0.name).tag(UUID?.some($0.id)) }
+        }
+        .pickerStyle(.menu)
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private func spread(of system: RankingSystem, versionID: UUID) -> some View {
+        let buckets = RankingEngine.distribution(of: model.ranked(scope: .version(systemID: system.id, versionID: versionID)))
+        let count = buckets.reduce(0, +)
+        if count == 0 {
+            // The ratings that put this system in the menu are drafts or used an older version.
+            note("No finished \(system.name) scores on the current version yet. Rankings lists any from earlier versions.")
+        } else {
+            ScoreChart(buckets: buckets, systemID: system.id, versionID: versionID)
+            Text("Your latest \(system.name) score for \(count) restaurant\(count == 1 ? "" : "s"), current version. Tap a bar to see \(count == 1 ? "it" : "them"). Other systems are counted separately.")
+                .font(.caption).foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(Theme.inkSoft)
     }
 }
 
-struct VisitedListView: View {
-    @Environment(AppModel.self) private var model
+private struct ScoreChart: View {
+    private static let barHeight: CGFloat = 96
+
+    /// How many restaurants have each total, from 0 to 10.
+    var buckets: [Int]
+    var systemID: UUID
+    var versionID: UUID
 
     var body: some View {
-        let ranked = model.ranked(scope: .allSystems)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if ranked.isEmpty {
-                    EmptyState(symbol: "checkmark.circle", title: "No visits yet",
-                               message: "Restaurants appear here once you've submitted a rating for them.").card()
-                }
-                ForEach(ranked.sorted { RankingEngine.isLater($0.visit, than: $1.visit) }) { entry in
-                    if let ref = model.restaurants[entry.restaurantID] {
-                        NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
-                            SavedRestaurantRow(
-                                restaurantID: entry.restaurantID,
-                                trailing: AnyView(ScoreBadge(total: entry.total, systemName: model.systemName(entry.revision.systemID), size: .compact)))
-                        }
-                        .buttonStyle(.plain)
+        // No gaps between columns, so each tap target is as wide as it can be.
+        HStack(alignment: .bottom, spacing: 0) {
+            ForEach(Array(buckets.enumerated()), id: \.offset) { total, count in
+                if count > 0 {
+                    NavigationLink(value: ProfileDestination.scored(systemID: systemID, versionID: versionID, total: total)) {
+                        column(total: total, count: count)
                     }
-                }
-                if !ranked.isEmpty {
-                    Text("Most recent first. Each score is labelled with the system it was made with.")
-                        .font(.caption).foregroundStyle(Theme.inkSoft)
+                    .buttonStyle(.squish)
+                    .accessibilityHint("Shows \(count == 1 ? "this restaurant" : "these restaurants")")
+                } else {
+                    column(total: total, count: 0)
                 }
             }
-            .padding(Theme.spacing)
         }
-        .screenBackground()
-        .navigationTitle("Visited")
+        // Eleven columns can't grow past the width of the card.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
-}
 
-struct SavedListView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if model.saved.isEmpty {
-                    EmptyState(symbol: "bookmark", title: "Nothing saved",
-                               message: "Save a restaurant from Discover or the map to keep it on your want-to-try list.").card()
-                }
-                if let error = model.placeLoadError {
-                    ErrorBanner(message: error.localizedDescription, retry: error.isRetryable ? { model.retryPlaceLoads() } : nil)
-                }
-                ForEach(model.saved.sorted { $0.savedAt > $1.savedAt }, id: \.restaurantID) { saved in
-                    if let ref = model.restaurants[saved.restaurantID] {
-                        NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
-                            SavedRestaurantRow(restaurantID: saved.restaurantID)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+    private func column(total: Int, count: Int) -> some View {
+        VStack(spacing: 4) {
+            Spacer(minLength: 0)
+            if count > 0 {
+                Text("\(count)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.ink)
             }
-            .padding(Theme.spacing)
+            bar(total: total, count: count).padding(.horizontal, 3)
+            Text("\(total)").font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSoft)
         }
-        .screenBackground()
-        .navigationTitle("Want to try")
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 148)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(total) out of 10, \(count == 0 ? "no" : "\(count)") restaurant\(count == 1 ? "" : "s")")
     }
-}
 
-#if DEBUG
-/// Request monitoring: what this device has asked the places provider for today, and the
-/// local caps that stop a bug or a runaway loop from running up a bill. Developers only.
-struct UsageView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let monitor = model.environment.monitor
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.spacing) {
-                if model.isDemo {
-                    Label("Demo mode: these are simulated requests. Nothing is sent to Google and nothing is billed.", systemImage: "theatermasks")
-                        .font(.footnote).foregroundStyle(Theme.warning)
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionTitle("Today", detail: "\(monitor.todayTotal) of \(monitor.limits.perDay) allowed on this device")
-                    ProgressView(value: Double(min(monitor.todayTotal, monitor.limits.perDay)), total: Double(monitor.limits.perDay))
-                        .tint(monitor.todayTotal >= monitor.limits.perDay ? Theme.warning : Theme.positive)
-                    ForEach(PlacesRequestKind.allCases) { kind in
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(kind.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
-                                Text(kind.sku).font(.caption).foregroundStyle(Theme.inkSoft)
-                            }
-                            Spacer()
-                            Text("\(monitor.todayCounts[kind] ?? 0)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.ink)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .card()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle("Limits")
-                    LabeledRow(symbol: "timer", text: "\(monitor.limits.perMinute) requests per minute")
-                    LabeledRow(symbol: "calendar", text: "\(monitor.limits.perDay) requests per day")
-                    LabeledRow(symbol: "hand.raised", text: "\(monitor.blockedToday) blocked today")
-                    if let error = monitor.lastProviderError {
-                        LabeledRow(symbol: "exclamationmark.triangle", text: "Last provider error: \(error)")
-                    }
-                    Text("Set in Config/App.xcconfig. These are a safety net on the device; real spending limits belong in Google Cloud quotas.")
-                        .font(.caption).foregroundStyle(Theme.inkSoft)
-                }
-                .card()
-            }
-            .padding(Theme.spacing)
+    @ViewBuilder
+    private func bar(total: Int, count: Int) -> some View {
+        if count > 0 {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            shape.fill(color(for: total))
+                .overlay { Gloss(shape: shape, strength: 0.4) }
+                .frame(height: max(16, Self.barHeight * CGFloat(count) / CGFloat(max(buckets.max() ?? 1, 1))))
+        } else {
+            Capsule().fill(Theme.fill).frame(height: 3)
         }
-        .screenBackground()
-        .navigationTitle("Search usage")
     }
-}
-#endif
 
-struct LegalView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.spacing) {
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle("Deconstructed")
-                    Link("Privacy Policy", destination: AppLinks.privacy)
-                    Link("Terms of Use", destination: AppLinks.terms)
-                    Link("Help and support", destination: AppLinks.support)
-                }
-                .font(.subheadline)
-                .card()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle("Restaurant listings")
-                    Text(model.isDemo
-                         ? "This build is running in demo mode. Every restaurant listing and person is fictional and none comes from Google."
-                         : "Restaurant names, addresses and locations are provided by Google Maps and shown under the Google Maps Platform terms. Only the place ID is stored with your account; listing details are fetched when needed and not kept.")
-                        .font(.subheadline).foregroundStyle(Theme.inkSoft)
-                    if !model.isDemo {
-                        Link("Google Maps/Google Earth Additional Terms of Service", destination: URL(string: "https://maps.google.com/help/terms_maps.html")!)
-                        Link("Google Privacy Policy", destination: URL(string: "https://policies.google.com/privacy")!)
-                    }
-                }
-                .card()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle("Community rules")
-                    Text(CommunityRules.summary).font(.subheadline).foregroundStyle(Theme.inkSoft)
-                    Text(CommunityRules.enforcement).font(.subheadline).foregroundStyle(Theme.inkSoft)
-                    if let email = model.environment.config.contactEmail,
-                       let url = URL(string: "mailto:\(email)") {
-                        Link("Contact moderation: \(email)", destination: url)
-                    } else {
-                        Link("Contact moderation", destination: AppLinks.support)
-                    }
-                }
-                .card()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle("Your content")
-                    Text("Scores, notes, dishes, photos and ranking systems are yours. They are stored separately from provider listings and are removed when you delete them or your account.")
-                        .font(.subheadline).foregroundStyle(Theme.inkSoft)
-                }
-                .card()
-
-                if !model.isDemo {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionTitle("Open source licences")
-                        Text(GMSServices.openSourceLicenseInfo())
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(Theme.inkSoft)
-                    }
-                    .card()
-                }
-            }
-            .padding(Theme.spacing)
+    /// One colour per score band. The score under the bar says the same thing.
+    private func color(for total: Int) -> Color {
+        switch total {
+        case 9...: Theme.coral
+        case 7...: Theme.cobalt
+        case 4...: Theme.violet
+        default: Theme.hairline
         }
-        .screenBackground()
-        .navigationTitle("About")
     }
 }

@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
     snapshot.system_name ? `Ranking system: ${snapshot.system_name}` : null,
     snapshot.photo_paths?.length ? `Photos: ${snapshot.photo_paths.length}` : null,
     "",
-    "Open Profile → Moderation queue in the app to act on this within 24 hours.",
+    "Open Profile → Settings → Moderation queue in the app to act on this within 24 hours.",
     `Report ID: ${record.id}`,
   ];
 
