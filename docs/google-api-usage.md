@@ -18,7 +18,7 @@ Prices and policies were checked on **7 October 2026** against the pages linked 
 | Opening a map tile: tapping a pin, or swiping to a card in a group | Place Details, once per place per launch | Place Details Enterprise | the six core fields plus price level, website, phone, current opening hours. The tile shows the price level, and the restaurant page then needs no further request |
 | Tapping **Show hours, phone and website** on a restaurant page not opened from the map | Place Details | Place Details Enterprise | adds price level, website, phone, current opening hours |
 | Map tab drawing a saved or visited pin with no fresh coordinate | Place Details | Place Details Essentials | ID, coordinate |
-| A row in Rankings, Visited, Want to try, the feed, Discover's saved places, or the Log a visit picker whose name isn't in memory | Place Details | Place Details Pro | the six core fields |
+| A row in Scores, Visited, Want to try, the feed, Discover's saved places, or the Log a visit picker whose name isn't in memory | Place Details | Place Details Pro | the six core fields |
 | Panning or zooming the map | **nothing** | – | – |
 
 Never requested: photos, ratings, review text, editorial summaries. Photos in the app are the user's own.
@@ -57,7 +57,7 @@ Google's terms allow this app to keep very little:
 
 Consequences worth knowing:
 
-1. **Names are fetched, not stored.** Every list that shows a restaurant the user saved or rated needs a Place Details Pro request per place, once per launch. A user with 40 ranked restaurants who opens Rankings costs 40 Pro requests that launch, about $0.68 beyond the free allowance. This is the app's main recurring cost. Options if it becomes a problem are listed below.
+1. **Names are fetched, not stored.** Every list that shows a restaurant the user saved or rated needs a Place Details Pro request per place, once per launch. A user with 40 ranked restaurants who opens Scores costs 40 Pro requests that launch, about $0.68 beyond the free allowance. This is the app's main recurring cost. Options if it becomes a problem are listed below.
 2. **Saved-place maps are cheap.** Pins need only a coordinate. With the 30-day cache that is at most one Essentials request per saved place per month, and none in the first 30 days for places saved from a search (the search's coordinate is stored at save time). The name is fetched only when a pin is tapped.
 3. **Visit history survives listing changes.** Visits reference the app's own restaurant ID. If Google retires a place ID, the visit, scores and photos remain; the row shows "Name unavailable" and the profile explains that the listing is gone.
 4. **User content is separate.** Notes, dishes, scores, photos and ranking systems are in their own tables and never mixed into provider records.
@@ -108,9 +108,9 @@ Set these in Google Cloud Console; the app cannot.
 
 On the device, `RequestMonitor` enforces `PLACES_MAX_REQUESTS_PER_MINUTE` (60) and `PLACES_MAX_REQUESTS_PER_DAY` (400) from `Config/App.xcconfig`, counts requests by SKU, and shows them under Profile → Settings → Search usage in Debug builds. It is a guard against bugs and loops, not a security control.
 
-The per-minute cap is 60 because a Rankings list asks for all its names at once, since A–Z order within ties needs them, and each map search uses nine requests. A longer list isn't an error: lookups wait for the minute to reset and rows fill in by themselves. Names are never stored, because Google's terms only allow place IDs to be kept. The daily cap of 400 stops lookups until the next day, and the app says so.
+The per-minute cap is 60 because the Scores list asks for all its names at once, since A–Z order within ties needs them, and each map search uses nine requests. A longer list isn't an error: lookups wait for the minute to reset and rows fill in by themselves. Names are never stored, because Google's terms only allow place IDs to be kept. The daily cap of 400 stops lookups until the next day, and the app says so.
 
-When Google reports quota exhaustion, or the local cap is hit, the app shows a plain message with a Try again button. Saved places, rankings, visit logging and the feed keep working because none of them needs a search.
+When Google reports quota exhaustion, or the local cap is hit, the app shows a plain message with a Try again button. Saved places, scores, visit logging and the feed keep working because none of them needs a search.
 
 ## Sources
 

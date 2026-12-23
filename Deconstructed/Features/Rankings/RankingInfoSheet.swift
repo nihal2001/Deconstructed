@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The rules behind the list, in full. Whatever changes how a number reads is also said in
-/// short on the Rankings screen itself.
+/// The rules behind the list on the Scores tab, in full.
 struct RankingInfoSheet: View {
     @Environment(\.dismiss) private var dismiss
     var isAllSystems: Bool
@@ -37,7 +36,7 @@ struct RankingInfoSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        // On the Rankings blue, never on glass.
+        // On the Scores tab's blue, never on glass.
         .ground(.rank)
     }
 

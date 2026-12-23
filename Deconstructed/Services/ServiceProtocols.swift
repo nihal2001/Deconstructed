@@ -22,7 +22,7 @@ enum PlacesError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .quotaExhausted:
-            "Restaurant search has reached its usage limit for now. Your saved places and rankings still work. Try again later."
+            "Restaurant search has reached its usage limit for now. Your saved places and scores still work. Try again later."
         case .localLimitReached(let retryAfter):
             retryAfter > 90
                 ? "This device has made a lot of restaurant searches today, so search is paused to keep costs down. It resets tomorrow."

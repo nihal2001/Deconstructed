@@ -120,7 +120,7 @@ extension AppTab {
         switch self {
         case .discover: "Discover"
         case .map: "Map"
-        case .rankings: "Rankings"
+        case .rankings: "Scores"
         case .friends: "Friends"
         case .profile: "Profile"
         }

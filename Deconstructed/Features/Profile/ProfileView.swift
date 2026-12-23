@@ -281,7 +281,7 @@ private struct ScoreSpreadCard: View {
         let count = buckets.reduce(0, +)
         if count == 0 {
             // The ratings that put this system in the menu are drafts or used an older version.
-            note("No finished \(system.name) scores on the current version yet. Rankings lists any from earlier versions.")
+            note("No finished \(system.name) scores on the current version yet. The Scores tab lists any from earlier versions.")
         } else {
             ScoreChart(buckets: buckets, systemID: system.id, versionID: versionID)
             Text("Your latest \(system.name) score for \(count) restaurant\(count == 1 ? "" : "s"), current version. Tap a score to see \(count == 1 ? "it" : "them"). Other systems are counted separately.")

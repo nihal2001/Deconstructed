@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Personal rankings. One system and version at a time by default, because totals from
+/// The Scores tab: your places, ranked. One system and version at a time by default, because totals from
 /// different rubrics measure different things.
 struct RankingsView: View {
     @Environment(AppModel.self) private var model
@@ -92,7 +92,7 @@ struct RankingsView: View {
             .screenBackground()
             // The title is set big in the page, with "Log a visit" beside it, so the bar is hidden
             // here. The title still names the screen for the Back button of anything pushed.
-            .navigationTitle("Rankings")
+            .navigationTitle("Scores")
             .toolbar(.hidden, for: .navigationBar)
             .appRoutes()
             .onChange(of: model.tabToReset, initial: true) { _, tab in
@@ -103,7 +103,7 @@ struct RankingsView: View {
             .onChange(of: scope) { dropStaleFilters() }
             .task(id: "\(model.visits.count)-\(model.placeReloadToken)") {
                 // Names are needed for the list and for A–Z order inside ties.
-                for id in model.visitedRestaurantIDs.union(model.draftVisits.map(\.restaurantID)) {
+                for id in model.visitedRestaurantIDs {
                     guard !Task.isCancelled else { return }
                     await model.ensurePlace(for: id)
                 }
@@ -123,9 +123,8 @@ struct RankingsView: View {
     private var content: some View {
         let all = unfiltered
         let shown = filtered(all)
-        let drafts = model.draftVisits
         return VStack(alignment: .leading, spacing: 0) {
-            TabTitleRow(title: "Rankings") {
+            TabTitleRow(title: "Scores") {
                 TabGlyphButton(title: "Log a visit", symbol: "square.and.pencil") { showPicker = true }
             }
             scopeBlock
@@ -135,21 +134,15 @@ struct RankingsView: View {
                     .padding(.top, 14)
             }
             RowDivider(inset: 0).padding(.top, 14)
-            if !drafts.isEmpty {
-                DraftsCard(drafts: drafts, onResume: { logRequest = $0 },
-                           onView: { path.append(Route.visit($0, author: nil)) })
-                RowDivider(inset: 0)
-            }
             if all.count > 1 || isFiltered { filters(for: all) }
             if shown.isEmpty {
                 emptyState(all: all).multilineTextAlignment(.center).padding(.top, 8)
             } else {
                 rankedList(shown, of: all.count)
             }
-            if !shown.isEmpty || !drafts.isEmpty {
+            if !shown.isEmpty {
                 ProviderAttribution(isDemo: model.isDemo,
-                                    thirdParty: model.thirdPartyCredits(
-                                        for: shown.map(\.restaurantID) + drafts.map(\.restaurantID)))
+                                    thirdParty: model.thirdPartyCredits(for: shown.map(\.restaurantID)))
                     .padding(.top, 20)
             }
         }
@@ -197,17 +190,13 @@ struct RankingsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.squish)
-                .accessibilityLabel("How this ranking works")
+                .accessibilityLabel("How this list works")
                 .padding(.trailing, -10) // lines the glyph up with the margin, not its target
             }
             .padding(.vertical, -6)
 
             if let version = selectedVersion {
                 AllocationStrip(criteria: version.criteria)
-            } else {
-                Text("Scores from different systems aren't directly comparable.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.inkSoft)
             }
         }
     }
@@ -334,7 +323,7 @@ struct RankingsView: View {
             EmptyState(symbol: "list.number", title: "Nothing ranked with \(scopeName) yet",
                        message: "You have \(alternative.count) place\(alternative.count == 1 ? "" : "s") ranked with \(alternative.name).",
                        // The button can't wrap, so a long custom name stays in the message only.
-                       actionTitle: alternative.name.count > 24 ? "Show that ranking" : "Show \(alternative.name)") {
+                       actionTitle: alternative.name.count > 24 ? "Show those scores" : "Show \(alternative.name)") {
                 choice = .system(alternative.systemID)
                 versionOverride = alternative.versionID
             }

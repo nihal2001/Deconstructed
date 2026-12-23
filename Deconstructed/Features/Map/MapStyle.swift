@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// The look of the Map tab: cut paper. Cream streets run between soft blocks in a shade or two
-/// darker, water is the blue of Rankings and parks the mint of Friends. Land, water, parks,
+/// darker, water is the blue of Scores and parks the mint of Friends. Land, water, parks,
 /// roads and place names stay; everything else goes (businesses, landmarks, transit, road
 /// shields, indoor maps), so the only places on the map are the app's own pins.
 ///

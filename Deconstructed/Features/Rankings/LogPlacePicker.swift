@@ -89,7 +89,7 @@ struct LogPlacePicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        // Opened from Rankings, so it stays on the Rankings blue rather than glass.
+        // Opened from Scores, so it stays on its blue rather than glass.
         .ground(.rank)
     }
 
@@ -160,5 +160,15 @@ struct LogPlacePicker: View {
     private func choose(_ choice: Choice) {
         onChoose(choice)
         dismiss()
+    }
+}
+
+extension AppModel {
+    /// "2 of 4 scored · General", or "Not scored yet" for a visit saved without a rating.
+    func draftProgress(_ visit: Visit) -> String {
+        guard let draft = visit.draftRevision else { return "Not scored yet" }
+        guard let version = versions[draft.versionID] else { return systemName(draft.systemID) }
+        let answered = RatingEngine.answeredCount(scores: draft.scores, version: version)
+        return "\(answered) of \(version.criteria.count) scored · \(systemName(draft.systemID))"
     }
 }

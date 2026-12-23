@@ -221,7 +221,7 @@ struct LogVisitView: View {
                     dismiss()
                 }
             } message: {
-                Text("Its scores, notes and photos are removed and your rankings update. This can't be undone.")
+                Text("Its scores, notes and photos are removed. This can't be undone.")
             }
             .confirmationDialog(canSaveDraft ? "Save this visit as a draft?" : "Discard your changes?",
                                 isPresented: $confirmClose, titleVisibility: .visible) {
@@ -229,7 +229,7 @@ struct LogVisitView: View {
                 Button(existing == nil ? "Discard" : "Discard changes", role: .destructive, action: discard)
                 Button("Keep editing", role: .cancel) {}
             } message: {
-                Text(canSaveDraft ? "A draft keeps your scores and notes. It won't affect your rankings until you submit."
+                Text(canSaveDraft ? "A draft keeps your scores and notes. It won't show in Scores until you submit."
                         : "What you've changed here won't be saved.")
             }
             .confirmationDialog("Discard the draft re-rating?", isPresented: $confirmDiscardDraft, titleVisibility: .visible) {
@@ -1035,7 +1035,7 @@ struct LogVisitView: View {
                 if let revision = saved.activeRevision, rating?.complete == true {
                     model.toast = "Saved · \(model.ratingLabel(revision))"
                 } else if rating != nil {
-                    model.toast = "Draft saved. It won't affect your rankings until you submit."
+                    model.toast = "Draft saved. It won't show in Scores until you submit."
                 }
                 dismiss()
             } catch {

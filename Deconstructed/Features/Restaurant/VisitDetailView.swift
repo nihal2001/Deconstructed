@@ -109,7 +109,7 @@ struct VisitDetailView: View {
                 dismiss()
             }
         } message: {
-            Text("Its scores, notes and photos are removed and your rankings update. This can't be undone.")
+            Text("Its scores, notes and photos are removed. This can't be undone.")
         }
     }
 
@@ -301,7 +301,7 @@ struct VisitDetailView: View {
     }
 
     private var draftProgress: String {
-        let next = "Finish to add it to your rankings."
+        let next = "Finish to add it to Scores."
         guard let draft = visit.draftRevision, let version = model.version(draft.versionID) else { return next }
         let answered = RatingEngine.answeredCount(scores: draft.scores, version: version)
         return "\(answered) of \(version.criteria.count) criteria scored. \(next)"

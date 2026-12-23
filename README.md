@@ -4,7 +4,7 @@ A native iPhone app for finding, logging and ranking restaurants, where every sc
 
 <p>
   <img src="docs/screenshots/07-restaurant.png" width="24%" alt="Restaurant page with score ring and breakdown">
-  <img src="docs/screenshots/03-rankings.png" width="24%" alt="Rankings with tied scores">
+  <img src="docs/screenshots/03-rankings.png" width="24%" alt="Scores, with ties">
   <img src="docs/screenshots/09-profile.png" width="24%" alt="Profile with score distribution">
   <img src="docs/screenshots/08-discover.png" width="24%" alt="Discover">
 </p>
@@ -78,7 +78,7 @@ Only the anon key ships in the app. The service-role key is used solely inside t
 - The three **standard** systems are shared by everyone, which is what makes community averages meaningful. Editing one creates a personal copy and puts the standard one in your archive; you can restore it and keep both.
 - A **rating revision** is one scoring of a visit. Changing scores, or re-rating with another system or version, adds a revision and marks the old one superseded. Only the active revision counts.
 - **Logging a visit** is a set of slides that don't scroll at normal text sizes: the date and system, then one slide per criterion (picking a score moves straight on), then notes, dishes, spend and photos, then a review where every row can be tapped to change it, who can see the visit is chosen, and **Submit rating** waits. A rated visit is one tap per criterion plus start, review and submit. **Save draft** is on the review slide, closing with unsaved scores offers it too, and a draft reopens at its first unscored criterion. Start from a restaurant, or from the pencil on Rankings, which lists drafts, saved places and places you've been.
-- **Rankings** default to one system and version. "All systems" labels each score with its system. Equal totals share a rank (1, 2, 2, 4) and are listed A–Z, with no hidden tiebreaker.
+- **The Scores tab** ranks by one system and version by default. "All systems" labels each score with its system. Equal totals share a rank (1, 2, 2, 4) and are listed A–Z, with no hidden tiebreaker.
 - **Community scores** are per standard system version, count each person once through their latest public visit, and are marked "Limited ratings" under five people. Custom systems are never averaged.
 
 The starter rubrics are defined once, in `Deconstructed/Resources/StarterSystems.json`. The app reads that file; `python3 scripts/generate_seed.py` turns it into the database seed.
@@ -185,7 +185,7 @@ The second needs Docker. It applies the migrations to a throwaway Postgres 17 an
 
 **Known gaps**
 
-- No pagination. Rankings, the feed (capped at 60) and visit lists load everything, and long lists fetch every name.
+- No pagination. The Scores list, the feed (capped at 60) and visit lists load everything, and long lists fetch every name.
 - A photo uploaded to Storage whose database row then fails to insert is left orphaned.
 - Saving a visit is several requests (visit, photos, rating), not one transaction. A failure midway can leave a visit saved without its rating; it shows up as a draft.
 - No offline cache in live mode. Launching without a network shows a "Can't connect" screen that retries by itself.

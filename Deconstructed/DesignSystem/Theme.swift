@@ -4,7 +4,7 @@ import UIKit
 /// Palette and type for the app: cut paper.
 ///
 /// Every area of the app sits on its own bright paper ground: lilac for a restaurant, peach
-/// for Discover, cream for the map, blue for Rankings, mint for Friends, pink for Profile.
+/// for Discover, cream for the map, blue for Scores, mint for Friends, pink for Profile.
 /// Content lies flat on the ground, split by thin rules rather than boxed in panels. Ink is a
 /// deep aubergine; actions are dark pills. Scores are tally marks, one hand-cut mark per point,
 /// in the criterion's colour. Anything selected is circled by the same pen ring.
@@ -140,7 +140,7 @@ enum Ground: Hashable {
     case place
     /// Discover and search.
     case find
-    /// Rankings.
+    /// Scores.
     case rank
     /// Friends and other people.
     case friends

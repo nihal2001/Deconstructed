@@ -80,7 +80,7 @@ private struct VisitHistoryRow: View {
                         Image(systemName: "checkmark").imageScale(.small)
                             .foregroundStyle(Theme.positive)
                             .accessibilityHidden(true)
-                        Text("Counts in your rankings").foregroundStyle(Theme.ink)
+                        Text("Counts in your Scores").foregroundStyle(Theme.ink)
                     }
                     .font(.footnote.weight(.semibold))
                 }
@@ -110,7 +110,7 @@ private struct VisitHistoryRow: View {
         }
         if !visit.notes.isEmpty { parts.append(visit.notes) }
         if !visit.photos.isEmpty { parts.append(visit.photos.count == 1 ? "1 photo" : "\(visit.photos.count) photos") }
-        if countsInRankings { parts.append("Counts in your rankings") }
+        if countsInRankings { parts.append("Counts in your Scores") }
         return parts.joined(separator: ". ")
     }
 }

@@ -131,3 +131,11 @@ extension Coordinate {
             .formatted(.measurement(width: width, usage: .road))
     }
 }
+
+extension AppModel {
+    /// The third-party credits the provider requires beside these listings, each printed once.
+    func thirdPartyCredits(for restaurantIDs: [UUID]) -> String? {
+        let credits = Set(restaurantIDs.compactMap { place(for: $0)?.thirdPartyAttribution }.filter { !$0.isBlank })
+        return credits.isEmpty ? nil : credits.sorted().joined(separator: ", ")
+    }
+}
