@@ -50,7 +50,8 @@ struct FindPeopleView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.spacing) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Find people")
@@ -84,7 +85,13 @@ struct FindPeopleView: View {
             case .found(let people) where people.isEmpty:
                 hint("No one matches \u{201C}\(query.trimmed)\u{201D}.")
             case .found(let people):
-                RowPanel(people, dividerInset: 64) { row($0) }
+                // Plain rows on the ground, split by rules from the name onwards.
+                VStack(spacing: 0) {
+                    ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
+                        if index > 0 { RowDivider(inset: 50) }
+                        row(person)
+                    }
+                }
             case .failed(let message):
                 ErrorBanner(message: message) {
                     self.finished = nil

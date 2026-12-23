@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A friend's completed visit. The person, the visit and Save are three separate targets.
+/// A friend's completed visit, flat on the ground between rules. The person, the visit and Save
+/// are three separate targets.
 struct FeedCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -8,27 +9,28 @@ struct FeedCard: View {
 
     var body: some View {
         let place = loadedPlace
-        let hasStatus = place.map { model.hasCompletedVisit(placeID: $0.placeID) || model.isSaved(placeID: $0.placeID) } ?? false
-        VStack(alignment: .leading, spacing: 10) {
+        let hasVisited = place.map { model.hasCompletedVisit(placeID: $0.placeID) } ?? false
+        VStack(alignment: .leading, spacing: 12) {
             authorRow
             NavigationLink(value: Route.visit(item.visit, author: item.author)) {
-                VisitScoreBlock(visit: item.visit, leavesRoomForSave: place != nil && !hasStatus)
+                FeedVisitBlock(visit: item.visit)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if let place, hasStatus {
-                PlaceStatusTags(placeID: place.placeID, owner: "You")
-                    .padding(.trailing, VisitScoreBlock.saveRoom)
-                    .frame(minHeight: 44)
+            if let place {
+                // Save says for itself whether the place is on Want to try; your own score, if
+                // you've been, sits beside it.
+                FlowLayout(spacing: 12, lineSpacing: 4) {
+                    FeedSaveButton(place: place)
+                    if hasVisited {
+                        PlaceStatusTags(placeID: place.placeID, owner: "You")
+                            .frame(minHeight: 44)
+                    }
+                }
             }
         }
-        // Over the card's last row rather than inside the link. One button in both layouts, so
-        // it keeps its state and bounces when saving adds the status row.
-        .overlay(alignment: .bottomTrailing) {
-            if let place { SaveButton(place: place) }
-        }
-        .card(padding: 14)
-        .animation(Motion.pop, value: hasStatus)
+        .padding(.vertical, 16)
+        .animation(Motion.pop, value: hasVisited)
     }
 
     /// Nil until there is more than a coordinate to show, so nothing unnamed can be saved.
@@ -42,8 +44,8 @@ struct FeedCard: View {
             : AnyLayout(HStackLayout(spacing: 8))
         return layout {
             NavigationLink(value: Route.user(item.author)) {
-                HStack(spacing: 8) {
-                    Avatar(profile: item.author, size: 28)
+                HStack(spacing: 10) {
+                    Avatar(profile: item.author, size: 30)
                     Text(item.author.displayName)
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                     if model.isDemo { DemoBadge(label: "Demo profile, not a real person") }
@@ -57,10 +59,40 @@ struct FeedCard: View {
                 if item.visit.visibility == .followers { FollowersOnlySymbol() }
                 Text(item.visit.visitedOn.visitFormatted)
             }
-            .font(.caption)
+            .font(.footnote)
             .foregroundStyle(Theme.inkSoft)
             .fixedSize()
         }
+    }
+}
+
+/// Save to Want to try, with its word beside the bookmark. Saved is "on": the bookmark fills and
+/// the pen ring circles it.
+private struct FeedSaveButton: View {
+    @Environment(AppModel.self) private var model
+    var place: Place
+
+    var body: some View {
+        let isSaved = model.isSaved(placeID: place.placeID)
+        AsyncButton {
+            try await model.setSaved(place, saved: !isSaved)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 34, height: 34)
+                    .penRing(isSaved, inset: EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2))
+                    .symbolEffect(.bounce, value: isSaved)
+                Text(isSaved ? "Saved" : "Want to try")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(Theme.ink)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .animation(Motion.pop, value: isSaved)
+        }
+        .buttonStyle(.squish)
+        .accessibilityLabel(isSaved ? "Remove from Want to try" : "Save to Want to try")
     }
 }
 
@@ -70,159 +102,293 @@ private struct FollowersOnlySymbol: View {
     }
 }
 
-/// A place, its score once, and what made up the score, on as few lines as possible. The
-/// levels behind each number are one tap away on the visit.
-struct VisitScoreBlock: View {
+// MARK: - The visit in the feed
+
+/// A friend's visit as the feed shows it: their photo, the total and what each criterion got
+/// beside it, then the place, their note and any credit.
+struct FeedVisitBlock: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .caption) private var systemNameWidth: CGFloat = 120
     var visit: Visit
-    /// Adds the day and who it is shared with, for lists that don't say so elsewhere.
-    var showsDate = false
-    /// Keeps the trailing end of the last lines clear for a Save button laid over them.
-    var leavesRoomForSave = false
 
-    /// A 44pt button and the gap beside it.
-    static let saveRoom: CGFloat = 52
-
-    private var place: Place? { model.place(for: visit.restaurantID) }
-    private var revision: RatingRevision? { visit.activeRevision }
-    private var version: SystemVersion? { revision.flatMap { model.versions[$0.versionID] } }
+    private var text: VisitText { VisitText(model: model, visit: visit) }
     private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            headline
-            if let revision, let version {
-                ScoreBar(version: version, scores: revision.scores, height: 8)
+        let text = text
+        VStack(alignment: .leading, spacing: 12) {
+            scoreArea(text)
+            placeLines(text)
+            if !visit.notes.isBlank {
+                Text(visit.notes).font(.subheadline).foregroundStyle(Theme.ink).lineLimit(3)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                criteria
-                footnotes
+            if let attribution = text.attribution {
+                Text(attribution).font(.caption).foregroundStyle(Theme.inkSoft)
             }
-            .padding(.trailing, leavesRoomForSave ? Self.saveRoom : 0)
-            .frame(maxWidth: .infinity, minHeight: leavesRoomForSave ? 44 : nil, alignment: .leading)
         }
         .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
+        .accessibilityLabel(text.spoken(showsDate: false))
         .task(id: model.placeReloadToken) { await model.ensurePlace(for: visit.restaurantID) }
     }
 
-    // MARK: Place and score
-
-    private var headline: some View {
-        let layout = isLargeText
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(model.displayName(for: visit.restaurantID))
-                        .font(.display(.headline))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(isLargeText ? nil : 2)
-                        .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
-                    if place?.isDemo == true { DemoBadge() }
+    /// The photo takes half the width with the score beside it; without one, the score has it all.
+    @ViewBuilder
+    private func scoreArea(_ text: VisitText) -> some View {
+        let photo = visit.photos.first
+        if isLargeText {
+            VStack(alignment: .leading, spacing: 12) {
+                if let photo {
+                    OwnVisitPhoto(photo: photo, cornerRadius: Theme.cornerRadius)
+                        .aspectRatio(4 / 3, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
                 }
-                subtitle
+                score(text)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let revision { score(revision) }
+        } else if let photo {
+            HStack(alignment: .top, spacing: 14) {
+                OwnVisitPhoto(photo: photo, cornerRadius: Theme.cornerRadius)
+                    .aspectRatio(0.9, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                score(text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            score(text)
         }
     }
 
     @ViewBuilder
-    private var subtitle: some View {
-        let parts = [showsDate ? shortDate : nil, place?.subtitle].compactMap { $0 }.filter { !$0.isEmpty }
-        if !parts.isEmpty {
-            HStack(spacing: 5) {
-                if showsDate, visit.visibility == .followers { FollowersOnlySymbol().imageScale(.small) }
-                Text(parts.joined(separator: " · ")).lineLimit(isLargeText ? nil : 1)
+    private func score(_ text: VisitText) -> some View {
+        if let revision = text.revision {
+            VStack(alignment: .leading, spacing: 10) {
+                total(revision, text)
+                criteria(revision, text)
             }
-            .font(.footnote)
-            .foregroundStyle(Theme.inkSoft)
+        } else {
+            unavailable
         }
     }
 
-    private func score(_ revision: RatingRevision) -> some View {
-        VStack(alignment: isLargeText ? .leading : .trailing, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(revision.total.map(String.init) ?? "–")
-                    .font(.display(.title2, weight: .heavy))
-                    .foregroundStyle(Theme.ink)
-                Text("/\(RankingRules.totalPoints)").font(.subheadline).foregroundStyle(Theme.inkSoft)
-            }
-            .monospacedDigit()
-            .fixedSize()
-            CappedWidth(limit: isLargeText ? .infinity : systemNameWidth) {
-                // On its own line, so "custom" and the version never cut the name short.
-                VStack(alignment: isLargeText ? .leading : .trailing, spacing: 0) {
-                    Text(model.systemName(revision.systemID)).lineLimit(1)
-                    if !systemSuffix.isEmpty { Text(systemSuffix) }
-                }
-                .font(.caption)
+    /// "9/10 General": the system's name always travels with the number.
+    private func total(_ revision: RatingRevision, _ text: VisitText) -> some View {
+        let number = HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(revision.total.map(String.init) ?? "–")
+                .font(.display(size: 52, relativeTo: .largeTitle))
+                .foregroundStyle(Theme.ink)
+            Text("/\(RankingRules.totalPoints)")
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.inkSoft)
+        }
+        .monospacedDigit()
+        .fixedSize()
+        let system = VStack(alignment: .leading, spacing: 0) {
+            Text(text.systemName).lineLimit(2)
+            if !text.systemSuffix.isEmpty { Text(text.systemSuffix) }
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Theme.inkSoft)
+        // Beside the number when it fits, under it when the name is long.
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                number
+                system.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                number
+                system
             }
         }
     }
 
-    // MARK: What made up the score
-
+    /// One tally per criterion, with the level the friend picked beside it. The labels share a
+    /// column; when they can't fit beside the widest tally, each goes under its own.
     @ViewBuilder
-    private var criteria: some View {
-        if let revision, let version {
-            FlowLayout(spacing: 10, lineSpacing: 4) {
-                ForEach(Array(version.criteria.enumerated()), id: \.element.id) { index, criterion in
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Circle().fill(Theme.criterionColor(index)).frame(width: 8, height: 8)
-                        Text(criterion.name).foregroundStyle(Theme.inkSoft)
-                        Text("\(revision.scores[criterion.id].map(String.init) ?? "–")/\(criterion.maxPoints)")
-                            .fontWeight(.semibold)
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.ink)
-                            .fixedSize()
+    private func criteria(_ revision: RatingRevision, _ text: VisitText) -> some View {
+        if let version = text.version {
+            let rows = Array(version.criteria.enumerated())
+            ViewThatFits(in: .horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                    ForEach(rows, id: \.element.id) { index, criterion in
+                        GridRow {
+                            tally(criterion, index: index, revision: revision)
+                            levelLabel(criterion, revision: revision).fixedSize()
+                        }
                     }
-                    .font(.caption)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(rows, id: \.element.id) { index, criterion in
+                        VStack(alignment: .leading, spacing: 2) {
+                            tally(criterion, index: index, revision: revision)
+                            levelLabel(criterion, revision: revision)
+                        }
+                    }
                 }
             }
         } else {
-            Text("The criteria for this rating aren't available.").font(.footnote).foregroundStyle(Theme.inkSoft)
+            unavailable
         }
+    }
+
+    private func tally(_ criterion: Criterion, index: Int, revision: RatingRevision) -> some View {
+        TallyRow(points: revision.scores[criterion.id], max: criterion.maxPoints,
+                 color: Theme.criterionColor(index), slot: index)
+    }
+
+    private func levelLabel(_ criterion: Criterion, revision: RatingRevision) -> some View {
+        let label = revision.scores[criterion.id].map { score in
+            criterion.level(for: score)?.displayLabel ?? (score == 1 ? "1 point" : "\(score) points")
+        } ?? "Not scored"
+        return Text(label)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.ink)
+            .lineLimit(2)
+    }
+
+    private var unavailable: some View {
+        Text("The criteria for this rating aren't available.").font(.footnote).foregroundStyle(Theme.inkSoft)
+    }
+
+    private func placeLines(_ text: VisitText) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(model.displayName(for: visit.restaurantID))
+                    .font(.display(.title2, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(isLargeText ? nil : 2)
+                    .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
+                if text.place?.isDemo == true { DemoBadge() }
+            }
+            if let subtitle = text.place?.subtitle, !subtitle.isEmpty {
+                Text(subtitle).font(.subheadline).foregroundStyle(Theme.inkSoft)
+                    .lineLimit(isLargeText ? nil : 1)
+            }
+        }
+    }
+}
+
+// MARK: - A visit as a row
+
+/// A visit in a list of someone's visits: photo, place, day and system, the tally, and the
+/// total big and bare on the right.
+struct VisitRowBlock: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var visit: Visit
+
+    private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    var body: some View {
+        let text = VisitText(model: model, visit: visit)
+        let photo = visit.photos.first
+        Group {
+            if isLargeText {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
+                        if let photo { OwnVisitPhoto(photo: photo).frame(width: 64, height: 64) }
+                        Spacer(minLength: 8)
+                        total(text)
+                    }
+                    details(text)
+                }
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    if let photo { OwnVisitPhoto(photo: photo).frame(width: 72, height: 72) }
+                    details(text)
+                    total(text)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text.spoken(showsDate: true))
+        .task(id: model.placeReloadToken) { await model.ensurePlace(for: visit.restaurantID) }
+    }
+
+    private func details(_ text: VisitText) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(model.displayName(for: visit.restaurantID))
+                    .font(.display(.title3, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(isLargeText ? nil : 2)
+                    .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
+                if text.place?.isDemo == true { DemoBadge() }
+            }
+            // "Dec 13 · General", then the place itself.
+            HStack(spacing: 5) {
+                if visit.visibility == .followers { FollowersOnlySymbol().imageScale(.small) }
+                Text(([text.shortDate] + (text.revision == nil ? [] : [text.systemName, text.systemSuffix]))
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.inkSoft)
+            if let subtitle = text.place?.subtitle, !subtitle.isEmpty {
+                Text(subtitle).font(.footnote).foregroundStyle(Theme.inkSoft).lineLimit(isLargeText ? nil : 1)
+            }
+            if let revision = text.revision, let version = text.version {
+                ScoreBar(version: version, scores: revision.scores).padding(.top, 3)
+            } else if text.revision != nil {
+                Text("The criteria for this rating aren't available.").font(.footnote).foregroundStyle(Theme.inkSoft)
+            }
+            if !visit.notes.isBlank {
+                Text(visit.notes).font(.subheadline).foregroundStyle(Theme.inkSoft).lineLimit(2).padding(.top, 2)
+            }
+            if let attribution = text.attribution {
+                Text(attribution).font(.caption).foregroundStyle(Theme.inkSoft)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private var footnotes: some View {
-        if !visit.notes.isBlank {
-            Text(visit.notes).font(.subheadline).foregroundStyle(Theme.inkSoft).lineLimit(2)
+    private func total(_ text: VisitText) -> some View {
+        if let revision = text.revision {
+            Text(revision.total.map(String.init) ?? "–")
+                .font(.display(size: 44, relativeTo: .title1).monospacedDigit())
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .frame(minWidth: 34, alignment: .trailing)
         }
-        if let attribution { Text(attribution).font(.caption).foregroundStyle(Theme.inkSoft) }
     }
+}
 
-    // MARK: Text
+// MARK: - Words about a visit
 
-    private var shortDate: String { visit.visitedOn.formatted(.dateTime.day().month(.abbreviated)) }
+/// What a visit's views say about it, worked out once: the place, the system and the spoken label.
+@MainActor
+private struct VisitText {
+    let model: AppModel
+    let visit: Visit
 
-    private var attribution: String? {
+    var place: Place? { model.place(for: visit.restaurantID) }
+    var revision: RatingRevision? { visit.activeRevision }
+    var version: SystemVersion? { revision.flatMap { model.versions[$0.versionID] } }
+    var systemName: String { revision.map { model.systemName($0.systemID) } ?? "" }
+
+    var shortDate: String { visit.visitedOn.formatted(.dateTime.day().month(.abbreviated)) }
+
+    var attribution: String? {
         place?.thirdPartyAttribution.flatMap { $0.isBlank ? nil : $0 }
     }
 
-    private var isCustom: Bool {
+    var isCustom: Bool {
         revision.flatMap { model.systems[$0.systemID] }.map { !$0.isStandard } ?? false
     }
 
     /// The version's number, when it isn't simply the first and current one.
-    private var notableVersion: Int? {
+    var notableVersion: Int? {
         guard let version else { return nil }
         let isCurrent = model.systems[version.systemID]?.currentVersionID == version.id
         return version.number > 1 || !isCurrent ? version.number : nil
     }
 
-    private var systemSuffix: String {
+    var systemSuffix: String {
         [isCustom ? "custom" : nil, notableVersion.map { "v\($0)" }].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private var spoken: String {
+    func spoken(showsDate: Bool) -> String {
         var parts = [model.displayName(for: visit.restaurantID)]
         if place?.isDemo == true { parts.append("demo data, not a real restaurant") }
         if let subtitle = place?.subtitle, !subtitle.isEmpty { parts.append(subtitle) }
@@ -235,28 +401,20 @@ struct VisitScoreBlock: View {
             let score = revision.total.map { "\($0) out of \(RankingRules.totalPoints)" } ?? "No score"
             sentences.append([score, "\(model.systemName(revision.systemID)) system", isCustom ? "custom" : nil,
                               notableVersion.map { "version \($0)" }].compactMap { $0 }.joined(separator: ", "))
-            sentences.append(version.map { ScoreText.spoken(version: $0, scores: revision.scores) }
+            sentences.append(version.map { spokenCriteria($0, revision: revision) }
                 ?? "The criteria for this rating aren't available")
         }
         if !visit.notes.isBlank { sentences.append(visit.notes) }
         if let attribution { sentences.append(attribution) }
         return sentences.joined(separator: ". ")
     }
-}
 
-/// As wide as its content, up to a limit. A `frame(maxWidth:)` would always take the full limit
-/// and leave the restaurant's name less room.
-private struct CappedWidth: Layout {
-    var limit: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        let width = min(limit, proposal.width ?? .infinity)
-        let ideal = content.sizeThatFits(.unspecified)
-        return ideal.width <= width ? ideal : content.sizeThatFits(ProposedViewSize(width: width, height: nil))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    /// Each criterion's points, and the level picked where it has a name.
+    private func spokenCriteria(_ version: SystemVersion, revision: RatingRevision) -> String {
+        version.criteria.map { criterion in
+            guard let score = revision.scores[criterion.id] else { return "\(criterion.name) not scored" }
+            let label = criterion.level(for: score).map(\.label).flatMap { $0.isBlank ? nil : $0 }
+            return "\(criterion.name) \(score) of \(criterion.maxPoints)\(label.map { ", \($0)" } ?? "")"
+        }.joined(separator: ", ")
     }
 }

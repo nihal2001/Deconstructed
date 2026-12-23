@@ -18,16 +18,27 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let profile = model.profile { header(profile) }
-                    places
-                    ScoreSpreadCard()
+                    RowDivider(inset: 0).padding(.top, 22)
+                    places.padding(.vertical, 18)
+                    RowDivider(inset: 0)
+                    ScoreSpreadCard().padding(.vertical, 18)
+                    RowDivider(inset: 0)
+                    links
                 }
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.bottom, Theme.spacing)
+                .background(alignment: .topTrailing) { PaperShapes() }
             }
             .screenBackground()
+            // The name leads the page, so the bar carries only the settings button.
             .navigationTitle("Profile")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                }
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink(value: ProfileDestination.settings) {
                         Label("Settings", systemImage: "gearshape")
@@ -35,7 +46,7 @@ struct ProfileView: View {
                 }
             }
             .appRoutes()
-            .navigationDestination(for: ProfileDestination.self, destination: screen)
+            .navigationDestination(for: ProfileDestination.self) { screen($0).clearsFloatingBar() }
             .sheet(isPresented: $showEdit) {
                 if let profile = model.profile { EditProfileSheet(profile: profile) }
             }
@@ -62,37 +73,44 @@ struct ProfileView: View {
 
     // MARK: Sections
 
+    /// A big avatar, the name set large, then the handle with Edit beside it.
     private func header(_ profile: UserProfile) -> some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))
-        return layout {
-            Avatar(profile: profile, size: 64)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(profile.displayName).font(.display(.title2, weight: .bold)).foregroundStyle(Theme.ink)
-                Text("@\(profile.username)").font(.subheadline).foregroundStyle(Theme.inkSoft)
+        VStack(alignment: .leading, spacing: 14) {
+            Avatar(profile: profile, size: typeSize.isAccessibilitySize ? 72 : 88)
+            Text(profile.displayName)
+                .font(.display(.largeTitle))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 16) { handle(profile); editButton }
+                VStack(alignment: .leading, spacing: 0) { handle(profile); editButton }
             }
-            .lineLimit(2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            editButton
         }
-        .hero()
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Solid white, because the interactive cobalt can't be read on the key panel.
+    private func handle(_ profile: UserProfile) -> some View {
+        Text("@\(profile.username)").font(.subheadline).foregroundStyle(Theme.inkSoft)
+    }
+
+    /// A text button, underlined like a link: ink, never blue.
     private var editButton: some View {
         Button {
             showEdit = true
         } label: {
             Text("Edit")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.tint)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(.white, in: Capsule())
-                .frame(minHeight: 44)
+                .foregroundStyle(Theme.ink)
+                .underline(true, color: Theme.ink)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 4)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.squish)
+        .padding(.vertical, -12) // a full-height target that doesn't push the line apart
         .fixedSize()
         .accessibilityLabel("Edit profile")
     }
@@ -102,47 +120,80 @@ struct ProfileView: View {
         let ratings = model.visits.filter(\.isCompleted).count
         let saved = model.saved.count
         let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         return layout {
             NavigationLink(value: Route.visited) {
-                PlaceTile(value: visited, label: "Visited", caption: "\(ratings) rating\(ratings == 1 ? "" : "s")",
-                          symbol: "checkmark.circle.fill", tint: Theme.positive)
+                PlaceTile(value: visited, label: "Visited", caption: "\(ratings) rating\(ratings == 1 ? "" : "s")")
             }
             NavigationLink(value: Route.saved) {
-                PlaceTile(value: saved, label: "Want to try", caption: "Saved places",
-                          symbol: "bookmark.fill", tint: Theme.saved)
+                PlaceTile(value: saved, label: "Want to try", caption: "Saved places")
             }
         }
         .buttonStyle(.squish)
-        .fixedSize(horizontal: false, vertical: true) // both tiles as tall as the taller one
+    }
+
+    /// Plain rows to the rest of your record.
+    private var links: some View {
+        NavigationLink(value: Route.rankingSystems) {
+            HStack(spacing: 10) {
+                Text("Ranking systems").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Spacer(minLength: 8)
+                Text("\(model.selectableSystems.count)").font(.subheadline).foregroundStyle(Theme.inkSoft)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Ranking systems, \(model.selectableSystems.count) to rate with")
+        }
+        .buttonStyle(.plain)
     }
 }
 
-/// A count that opens the list it counts.
+/// Big quiet paper shapes behind the top of the page, one shade off the ground. They sit to
+/// the side of the text and never take space of their own.
+private struct PaperShapes: View {
+    @Environment(\.ground) private var ground
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Circle().fill(ground.tone).frame(width: 200, height: 200)
+            Circle()
+                .fill(ground.tone)
+                .brightness(-0.04)
+                .frame(width: 92, height: 92)
+                .offset(x: 18, y: 120)
+        }
+        .frame(width: 200, height: 220, alignment: .topLeading)
+        .offset(x: 90, y: 80)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A count that opens the list it counts: a big number with its name and a chevron under it.
 private struct PlaceTile: View {
     var value: Int
     var label: String
     var caption: String
-    var symbol: String
-    var tint: Color
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Image(systemName: symbol).font(.subheadline).foregroundStyle(tint)
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
-            }
             Text("\(value)")
-                .font(.display(.title, weight: .heavy).monospacedDigit())
+                .font(.display(size: 44, weight: .heavy, relativeTo: .largeTitle).monospacedDigit())
                 .foregroundStyle(Theme.ink)
                 .contentTransition(.numericText())
-            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            HStack(spacing: 4) {
+                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.ink)
+            }
             Text(caption).font(.caption).foregroundStyle(Theme.inkSoft)
         }
         .multilineTextAlignment(.leading)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .card(padding: 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label), \(value) restaurant\(value == 1 ? "" : "s"), \(caption)")
@@ -151,7 +202,7 @@ private struct PlaceTile: View {
 
 // MARK: - Score spread
 
-/// How many restaurants sit at each score, for one system's current version. Each bar opens
+/// How many restaurants sit at each score, for one system's current version. Each column opens
 /// the restaurants behind it.
 private struct ScoreSpreadCard: View {
     @Environment(AppModel.self) private var model
@@ -164,9 +215,13 @@ private struct ScoreSpreadCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                SectionTitle("Your scores")
+                Text("Your scores")
+                    .font(.display(.title2))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if options.count > 1 { systemMenu }
             }
             if let system, let versionID = system.currentVersionID {
@@ -175,15 +230,26 @@ private struct ScoreSpreadCard: View {
                 note("Rate a few places and the spread of your scores appears here.")
             }
         }
-        .card()
     }
 
+    /// The system's name with a chevron, in ink: a menu, not a blue picker.
     private var systemMenu: some View {
-        Picker("System", selection: Binding(get: { system?.id }, set: { chosenSystemID = $0 })) {
-            ForEach(options) { Text($0.name).tag(UUID?.some($0.id)) }
+        Menu {
+            Picker("System", selection: Binding(get: { system?.id }, set: { chosenSystemID = $0 })) {
+                ForEach(options) { Text($0.name).tag(UUID?.some($0.id)) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(system?.name ?? "System").lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption.weight(.bold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.ink)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .pickerStyle(.menu)
         .fixedSize()
+        .accessibilityLabel("System: \(system?.name ?? "none")")
     }
 
     @ViewBuilder
@@ -195,7 +261,7 @@ private struct ScoreSpreadCard: View {
             note("No finished \(system.name) scores on the current version yet. Rankings lists any from earlier versions.")
         } else {
             ScoreChart(buckets: buckets, systemID: system.id, versionID: versionID)
-            Text("Your latest \(system.name) score for \(count) restaurant\(count == 1 ? "" : "s"), current version. Tap a bar to see \(count == 1 ? "it" : "them"). Other systems are counted separately.")
+            Text("Your latest \(system.name) score for \(count) restaurant\(count == 1 ? "" : "s"), current version. Tap a score to see \(count == 1 ? "it" : "them"). Other systems are counted separately.")
                 .font(.caption).foregroundStyle(Theme.inkSoft)
         }
     }
@@ -205,13 +271,24 @@ private struct ScoreSpreadCard: View {
     }
 }
 
+/// One dark paper disc per restaurant, stacked over its score. When a column is too tall for
+/// the space, the discs shrink; past that, the column shows its count above the stack.
 private struct ScoreChart: View {
-    private static let barHeight: CGFloat = 96
+    private static let stackHeight: CGFloat = 104
+    private static let gap: CGFloat = 4
 
     /// How many restaurants have each total, from 0 to 10.
     var buckets: [Int]
     var systemID: UUID
     var versionID: UUID
+
+    /// One size for every disc in the chart, so columns compare.
+    private var disc: CGFloat {
+        let tallest = CGFloat(max(buckets.max() ?? 1, 1))
+        return min(20, max(8, (Self.stackHeight + Self.gap) / tallest - Self.gap))
+    }
+
+    private var maxDiscs: Int { Int((Self.stackHeight + Self.gap) / (disc + Self.gap) + 0.001) }
 
     var body: some View {
         // No gaps between columns, so each tap target is as wide as it can be.
@@ -228,17 +305,23 @@ private struct ScoreChart: View {
                 }
             }
         }
-        // Eleven columns can't grow past the width of the card.
+        // Eleven columns can't grow past the width of the screen.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func column(total: Int, count: Int) -> some View {
-        VStack(spacing: 4) {
+        let shown = min(count, maxDiscs)
+        return VStack(spacing: 6) {
             Spacer(minLength: 0)
-            if count > 0 {
-                Text("\(count)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.ink)
+            if shown < count {
+                Text("\(count)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(Theme.ink)
             }
-            bar(total: total, count: count).padding(.horizontal, 3)
+            VStack(spacing: Self.gap) {
+                ForEach(0..<shown, id: \.self) { _ in
+                    Circle().fill(Theme.ink).frame(width: disc, height: disc)
+                }
+            }
+            Capsule().fill(Theme.hairline).frame(width: 22, height: 3)
             Text("\(total)").font(.caption.monospacedDigit()).foregroundStyle(Theme.inkSoft)
         }
         .lineLimit(1)
@@ -248,27 +331,5 @@ private struct ScoreChart: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(total) out of 10, \(count == 0 ? "no" : "\(count)") restaurant\(count == 1 ? "" : "s")")
-    }
-
-    @ViewBuilder
-    private func bar(total: Int, count: Int) -> some View {
-        if count > 0 {
-            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-            shape.fill(color(for: total))
-                .overlay { Gloss(shape: shape, strength: 0.4) }
-                .frame(height: max(16, Self.barHeight * CGFloat(count) / CGFloat(max(buckets.max() ?? 1, 1))))
-        } else {
-            Capsule().fill(Theme.fill).frame(height: 3)
-        }
-    }
-
-    /// One colour per score band. The score under the bar says the same thing.
-    private func color(for total: Int) -> Color {
-        switch total {
-        case 9...: Theme.coral
-        case 7...: Theme.cobalt
-        case 4...: Theme.violet
-        default: Theme.hairline
-        }
     }
 }

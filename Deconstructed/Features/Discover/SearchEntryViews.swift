@@ -59,8 +59,12 @@ struct RecentSearchList: View {
         if !discovery.recentSearches.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle("Recent searches", actionTitle: "Clear", action: discovery.clearRecentSearches)
-                RowPanel(data: discovery.recentSearches, id: \.self, dividerInset: 44) { text in
-                    row(text)
+                // Plain rows on the ground, each under a thin rule.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(discovery.recentSearches, id: \.self) { text in
+                        RowDivider(inset: 0)
+                        row(text)
+                    }
                 }
             }
         }
@@ -77,7 +81,6 @@ struct RecentSearchList: View {
                     Spacer(minLength: 0)
                 }
                 .font(.subheadline.weight(.semibold))
-                .padding(.leading, 14)
                 .padding(.vertical, 8)
                 .frame(minHeight: 48)
                 .contentShape(Rectangle())
@@ -94,6 +97,7 @@ struct RecentSearchList: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.trailing, -12) // the cross lines up with the edge, its target still whole
             .accessibilityLabel("Remove \(text) from recent searches")
         }
     }
@@ -157,26 +161,25 @@ struct TypedSearchCard: View {
     private var typed: String { discovery.query.trimmed }
 
     var body: some View {
+        // Rows lie on the ground, split by thin rules, like every other list.
         VStack(alignment: .leading, spacing: 0) {
             searchRow
             ForEach(suggestions) { suggestion in
-                RowDivider()
+                RowDivider(inset: 0)
                 row(suggestion)
             }
             if let first = suggestions.first {
-                RowDivider()
+                RowDivider(inset: 0)
                 ProviderAttribution(isDemo: first.isDemo)
-                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
             } else if discovery.suggestedQuery == typed, !discovery.isSuggesting {
-                RowDivider()
+                RowDivider(inset: 0)
                 Text("No restaurant names match. Search to look at cuisines and areas too.")
                     .font(.footnote)
                     .foregroundStyle(Theme.inkSoft)
-                    .padding(14)
+                    .padding(.vertical, 14)
             }
         }
-        .card(padding: 0)
     }
 
     private var searchRow: some View {
@@ -191,7 +194,6 @@ struct TypedSearchCard: View {
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.tint)
-            .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
@@ -214,7 +216,7 @@ struct TypedSearchCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(suggestion.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.display(.headline, weight: .bold))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(2)
                         if suggestion.isDemo { DemoBadge() }
@@ -225,7 +227,7 @@ struct TypedSearchCard: View {
                     if let rating {
                         Text(model.ratingLabel(rating))
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.positive)
+                            .foregroundStyle(Theme.ink)
                             .lineLimit(1)
                     }
                 }
@@ -233,7 +235,6 @@ struct TypedSearchCard: View {
                 Spacer(minLength: 0)
                 trailing(suggestion, isVisited: rating != nil)
             }
-            .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
@@ -248,12 +249,15 @@ struct TypedSearchCard: View {
         if openingID == suggestion.id {
             ProgressView().accessibilityLabel("Opening")
         } else if isVisited {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Theme.positive)
+            Image(systemName: "checkmark")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 28)
                 .accessibilityLabel("Visited")
         } else if model.isSaved(placeID: suggestion.placeID) {
             Image(systemName: "bookmark.fill")
                 .foregroundStyle(Theme.saved)
+                .frame(width: 28)
                 .accessibilityLabel("Want to try")
         }
     }

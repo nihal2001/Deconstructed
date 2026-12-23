@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// How the loaded results are narrowed and ordered. Applied in memory, so it never costs a
 /// request.
@@ -67,7 +68,6 @@ struct SearchResults: View {
                            title: "No matches in \(results.count == 1 ? "this place" : "these \(results.count) places")",
                            message: "None of them fit every filter you've chosen.",
                            actionTitle: "Clear filters") { filters.showAll() }
-                    .card()
             } else {
                 list(shown)
             }
@@ -89,6 +89,7 @@ struct SearchResults: View {
             iconButton("map", label: "Show on map", action: model.showResultsOnMap)
                 .disabled(!results.contains { $0.coordinate != nil })
             iconButton("xmark", label: "Clear results", action: onClear)
+                .padding(.trailing, -10) // the glyph lines up with the edge, its target still whole
         }
     }
 
@@ -119,17 +120,17 @@ struct SearchResults: View {
         .accessibilityLabel(label)
     }
 
+    /// A bare 44pt glyph in ink: icon buttons lie on the ground like everything else.
     private struct IconDisc: View {
         @Environment(\.isEnabled) private var isEnabled
         var symbol: String
 
         var body: some View {
             Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isEnabled ? Theme.ink : Theme.inkSoft.opacity(0.7))
+                .font(.title3.weight(.medium))
+                .foregroundStyle(isEnabled ? Theme.ink : Theme.inkSoft.opacity(0.5))
                 .frame(width: 44, height: 44)
-                .contentShape(Circle())
-                .liquidGlass(Circle(), interactive: true)
+                .contentShape(Rectangle())
         }
     }
 
@@ -161,7 +162,10 @@ struct SearchResults: View {
             }
             .buttonStyle(.primary)
         }
-        .card()
+        .padding(Theme.spacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // A notice, sunk into the ground like the error banner.
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
     }
 
     // MARK: Filters
@@ -240,14 +244,17 @@ struct SearchResults: View {
     private func list(_ places: [Place]) -> some View {
         let names = Dictionary(results.compactMap(\.name).map { ($0, 1) }, uniquingKeysWith: +)
         let originName = discovery.resultAreaLabel.map(AreaName.inSentence) ?? "the middle of the map"
-        return LazyVStack(alignment: .leading, spacing: 8) {
+        // Plain rows on the ground, each under a thin rule.
+        return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(places) { place in
+                RowDivider(inset: 0)
                 PlaceRow(place: place, origin: discovery.resultOrigin, originName: originName,
                          // Branches of a chain share a name, so only the address tells them apart.
                          showsAddress: names[place.name ?? "", default: 0] > 1)
             }
+            RowDivider(inset: 0)
             ProviderAttribution(isDemo: places.first?.isDemo ?? model.isDemo)
-                .padding(.top, 4)
+                .padding(.top, 12)
         }
     }
 
@@ -257,13 +264,14 @@ struct SearchResults: View {
                        ? "The demo only knows about its own invented restaurants. Try “tacos”, “Mission” or “ramen”."
                        : "Try a different name, or widen the area.",
                    actionTitle: "Change area", action: onChangeArea)
-            .card()
     }
 }
 
 /// A search result: what it is, where, how far, and whether you've been. Shows what the search
-/// already returned, so opening it costs nothing more.
+/// already returned, so opening it costs nothing more. A place you've scored shows its tally and
+/// total; any other says "Not scored" beside the bookmark.
 struct PlaceRow: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     var place: Place
     /// Where distances are measured from, in a straight line.
@@ -273,45 +281,65 @@ struct PlaceRow: View {
     var showsAddress = false
 
     var body: some View {
+        let rating = PlaceScore.latest(in: model, placeID: place.placeID)
         let isLarge = typeSize.isAccessibilitySize
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        // The link and the bookmark sit side by side, so each is its own target.
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        // The link and the bookmark sit side by side, so each is its own target. A scored place
+        // keeps its bookmark only while it is saved, so it can still be taken off the list.
         layout {
             NavigationLink(value: Route.restaurant(placeID: place.placeID)) {
-                details
+                details(rating, isLarge: isLarge)
             }
             .buttonStyle(.plain)
-            SaveButton(place: place)
-                .padding(isLarge ? [.leading, .bottom] : .trailing, 12)
+            if rating == nil || model.isSaved(placeID: place.placeID) {
+                SaveButton(place: place)
+                    .padding(.trailing, isLarge ? 0 : -6)
+            }
         }
-        .card(padding: 0)
+        .padding(.vertical, 14)
         .accessibilityElement(children: .contain)
     }
 
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(place.name ?? "Restaurant")
-                    .font(.display(.headline))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                if place.isDemo { DemoBadge() }
+    private func details(_ rating: RatingRevision?, isLarge: Bool) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            if !isLarge, let photo = PlaceScore.photo(in: model, placeID: place.placeID) {
+                VisitPhotoTile(photo: photo, size: 76)
             }
-            let facts = facts(width: .abbreviated)
-            if !facts.isEmpty {
-                Text(facts.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.inkSoft)
-                    .accessibilityLabel(self.facts(width: .wide, from: originName).joined(separator: ", "))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(place.name ?? "Restaurant")
+                        .font(.display(.title3, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(isLarge ? nil : 2)
+                    if place.isDemo { DemoBadge() }
+                }
+                let facts = facts(width: .abbreviated)
+                if !facts.isEmpty {
+                    Text(facts.joined(separator: " · "))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkSoft)
+                        .lineLimit(isLarge ? nil : 1)
+                        .accessibilityLabel(self.facts(width: .wide, from: originName).joined(separator: ", "))
+                }
+                if showsAddress, let address = place.address {
+                    Text(address).font(.footnote).foregroundStyle(Theme.inkSoft).lineLimit(1)
+                }
+                if let rating {
+                    if isLarge { PlaceTotal(revision: rating, alignment: .leading) }
+                    PlaceTally(revision: rating).padding(.top, 4)
+                } else {
+                    Text("Not scored")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkSoft)
+                        .padding(.top, 6)
+                }
             }
-            if showsAddress, let address = place.address {
-                Text(address).font(.footnote).foregroundStyle(Theme.inkSoft).lineLimit(1)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let rating, !isLarge {
+                PlaceTotal(revision: rating)
             }
-            PlaceStatusTags(placeID: place.placeID)
         }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
         .contentShape(Rectangle())
     }
 
@@ -322,4 +350,132 @@ struct PlaceRow: View {
         }
         return facts
     }
+}
+
+// MARK: - Your score for a place, shared with the map's preview card
+
+/// Your own latest score and photo for a place, from what the app already holds.
+@MainActor
+enum PlaceScore {
+    /// The active rating of the newest completed visit. Nil if you haven't been.
+    static func latest(in model: AppModel, placeID: String) -> RatingRevision? {
+        model.visits(forPlaceID: placeID).first(where: \.isCompleted)?.activeRevision
+    }
+
+    /// The first photo from your newest visit that has any. Listings carry no photos, so a place
+    /// you haven't photographed shows none.
+    static func photo(in model: AppModel, placeID: String) -> VisitPhoto? {
+        model.visits(forPlaceID: placeID).first { !$0.photos.isEmpty }?.photos.first
+    }
+}
+
+/// A whole score as its tally strip. Speaks the total, the system and each criterion.
+struct PlaceTally: View {
+    @Environment(AppModel.self) private var model
+    var revision: RatingRevision
+
+    var body: some View {
+        Group {
+            if let version = model.versions[revision.versionID] {
+                ScoreBar(version: version, scores: revision.scores)
+            } else {
+                // The criteria aren't loaded: the total beside it still says how it went.
+                Text("Visited").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        let total = "Your score \(revision.total.map(String.init) ?? "none") out of \(RankingRules.totalPoints), \(model.systemName(revision.systemID))"
+        guard let version = model.versions[revision.versionID] else { return total }
+        return total + ". " + ScoreText.spoken(version: version, scores: revision.scores)
+    }
+}
+
+/// The total, big in Bricolage with a small "/10", and the system's name under it. Silent to
+/// VoiceOver: the tally beside it says the same.
+struct PlaceTotal: View {
+    @Environment(AppModel.self) private var model
+    var revision: RatingRevision
+    var alignment: HorizontalAlignment = .trailing
+    var size: CGFloat = 38
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(revision.total.map(String.init) ?? "–")
+                    .font(.display(size: size, weight: .heavy, relativeTo: .title1))
+                    .foregroundStyle(Theme.ink)
+                Text("/\(RankingRules.totalPoints)")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            Text(model.systemName(revision.systemID))
+                .font(.caption)
+                .foregroundStyle(Theme.inkSoft)
+                .lineLimit(1)
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+}
+
+/// One of your own visit photos, as a square with soft corners. Each photo is fetched once per
+/// launch, shrunk to tile size and kept in memory, so scrolling back past it costs nothing. A
+/// photo that can't be loaded leaves no box behind: the row closes up round its text.
+struct VisitPhotoTile: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
+    var photo: VisitPhoto
+    var size: CGFloat
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    init(photo: VisitPhoto, size: CGFloat) {
+        self.photo = photo
+        self.size = size
+        _image = State(initialValue: VisitPhotoCache.shared.image(for: photo.id))
+    }
+
+    var body: some View {
+        if !failed {
+            ZStack {
+                Theme.fill
+                if let image { Image(uiImage: image).resizable().scaledToFill() }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .task(id: photo.id) { await load() }
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func load() async {
+        if let cached = VisitPhotoCache.shared.image(for: photo.id) {
+            image = cached
+            return
+        }
+        guard let data = await model.photoData(photo), let loaded = UIImage(data: data),
+              loaded.size.width > 0, loaded.size.height > 0 else {
+            failed = true
+            return
+        }
+        // Enough pixels to fill the tile, not the full photo.
+        let scale = size * displayScale / min(loaded.size.width, loaded.size.height)
+        let target = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
+        let tile = scale < 1 ? await loaded.byPreparingThumbnail(ofSize: target) ?? loaded : loaded
+        VisitPhotoCache.shared.store(tile, for: photo.id)
+        image = tile
+    }
+}
+
+@MainActor
+final class VisitPhotoCache {
+    static let shared = VisitPhotoCache()
+    private let images = NSCache<NSUUID, UIImage>()
+
+    func image(for id: UUID) -> UIImage? { images.object(forKey: id as NSUUID) }
+    func store(_ image: UIImage, for id: UUID) { images.setObject(image, forKey: id as NSUUID) }
 }

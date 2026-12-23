@@ -6,7 +6,7 @@ struct LegalView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.spacing) {
+            VStack(alignment: .leading, spacing: 28) {
                 links
                 listings
                 rules
@@ -14,26 +14,29 @@ struct LegalView: View {
                     SectionTitle("Your content")
                     paragraph("Scores, notes, dishes, photos and ranking systems are yours. They are stored separately from provider listings and are removed when you delete them or your account.")
                 }
-                .card()
                 appDetails
             }
-            .padding(Theme.spacing)
+            .buttonStyle(.plain)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.large)
     }
 
     // MARK: Sections
 
     private var links: some View {
         VStack(spacing: 0) {
-            webRow("Privacy Policy", symbol: "lock.shield", url: AppLinks.privacy)
-            RowDivider(inset: SettingsRow.textInset)
-            webRow("Terms of Use", symbol: "doc.text", url: AppLinks.terms)
-            RowDivider(inset: SettingsRow.textInset)
-            webRow("Help and support", symbol: "questionmark.circle", url: AppLinks.support)
+            RowDivider(inset: 0)
+            webRow("Privacy Policy", url: AppLinks.privacy)
+            RowDivider(inset: 0)
+            webRow("Terms of Use", url: AppLinks.terms)
+            RowDivider(inset: 0)
+            webRow("Help and support", url: AppLinks.support)
+            RowDivider(inset: 0)
         }
-        .card(padding: 4)
     }
 
     private var listings: some View {
@@ -44,14 +47,14 @@ struct LegalView: View {
                     : "Restaurant names, addresses and locations are provided by Google Maps and shown under the Google Maps Platform terms. Only the place ID is stored with your account; listing details are fetched when needed and not kept.")
             }
             if !model.isDemo {
-                RowDivider(inset: 12)
-                webRow("Google Maps/Google Earth Additional Terms of Service", symbol: "doc.text",
+                RowDivider(inset: 0)
+                webRow("Google Maps/Google Earth Additional Terms of Service",
                        url: URL(string: "https://maps.google.com/help/terms_maps.html")!)
-                RowDivider(inset: SettingsRow.textInset)
-                webRow("Google Privacy Policy", symbol: "lock.shield", url: URL(string: "https://policies.google.com/privacy")!)
+                RowDivider(inset: 0)
+                webRow("Google Privacy Policy", url: URL(string: "https://policies.google.com/privacy")!)
+                RowDivider(inset: 0)
             }
         }
-        .card(padding: 4)
     }
 
     private var rules: some View {
@@ -60,34 +63,35 @@ struct LegalView: View {
                 paragraph(CommunityRules.summary)
                 paragraph(CommunityRules.enforcement)
             }
-            RowDivider(inset: 12)
+            RowDivider(inset: 0)
             if let email = model.environment.config.contactEmail, let url = URL(string: "mailto:\(email)") {
                 Link(destination: url) {
-                    SettingsRow(symbol: "envelope", title: "Contact moderation", detail: email, trailingSymbol: "arrow.up.right")
+                    SettingsRow(title: "Contact moderation", detail: email, trailingSymbol: "arrow.up.right")
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens your mail app")
             } else {
-                webRow("Contact moderation", symbol: "envelope", url: AppLinks.support)
+                webRow("Contact moderation", url: AppLinks.support)
             }
+            RowDivider(inset: 0)
         }
-        .card(padding: 4)
     }
 
     private var appDetails: some View {
         VStack(spacing: 0) {
+            RowDivider(inset: 0)
             if !model.isDemo {
                 NavigationLink(value: ProfileDestination.licences) {
-                    SettingsRow(symbol: "doc.plaintext", title: "Open source licences")
+                    SettingsRow(title: "Open source licences")
                 }
                 .buttonStyle(.plain)
-                RowDivider(inset: SettingsRow.textInset)
+                RowDivider(inset: 0)
             }
-            SettingsRow(symbol: "info.circle", title: "Version", detail: Self.version, trailingSymbol: nil)
+            SettingsRow(title: "Version", detail: Self.version, trailingSymbol: nil)
                 .textSelection(.enabled)
                 .accessibilityElement(children: .combine)
+            RowDivider(inset: 0)
         }
-        .card(padding: 4)
     }
 
     /// "1.0 (12)", to quote when asking for help.
@@ -99,21 +103,21 @@ struct LegalView: View {
 
     // MARK: Pieces
 
-    private func webRow(_ title: String, symbol: String, url: URL) -> some View {
+    private func webRow(_ title: String, url: URL) -> some View {
         Link(destination: url) {
-            SettingsRow(symbol: symbol, title: title, trailingSymbol: "arrow.up.right")
+            SettingsRow(title: title, trailingSymbol: "arrow.up.right")
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens in your browser")
     }
 
-    /// Text above rows in the same card, lined up with them.
+    /// A heading and text above the rows that belong to it.
     private func textBlock<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(title)
             content()
         }
-        .padding(12)
+        .padding(.bottom, 14)
     }
 
     private func paragraph(_ text: String) -> some View {
@@ -128,8 +132,9 @@ struct LicencesView: View {
             Text(GMSServices.openSourceLicenseInfo())
                 .font(.caption2.monospaced())
                 .foregroundStyle(Theme.inkSoft)
-                .card()
-                .padding(Theme.spacing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Open source licences")

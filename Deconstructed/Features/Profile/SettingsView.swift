@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Preferences, safety, help and the account, kept off the Profile tab because visits are rare.
+/// Plain rows on the ground, split by rules; the account sits apart at the end.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmSignOut = false
@@ -8,93 +9,78 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                reviews
-                people
-                group("Help") {
-                    NavigationLink(value: ProfileDestination.legal) {
-                        SettingsRow(symbol: "doc.text", title: "About and attributions")
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                RowDivider(inset: 0)
+                VisibilityChoices().ruled()
+                NavigationLink(value: Route.rankingSystems) {
+                    SettingsRow(title: "Ranking systems", detail: model.defaultSystem?.name ?? "")
                 }
+                .ruled()
+                people
+                NavigationLink(value: ProfileDestination.legal) {
+                    SettingsRow(title: "About and attributions")
+                }
+                .ruled()
                 testing
-                account
+                account.padding(.top, 36)
             }
-            .padding(Theme.spacing)
+            .buttonStyle(.plain)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
     }
 
     // MARK: Sections
 
-    private var reviews: some View {
-        let visibility = model.profile?.defaultVisibility ?? .followers
-        return group("Reviews") {
-            NavigationLink(value: ProfileDestination.visibility) {
-                SettingsRow(symbol: visibility.symbol, title: "Default visibility", detail: visibility.title)
-            }
-            RowDivider(inset: SettingsRow.textInset)
-            NavigationLink(value: Route.rankingSystems) {
-                SettingsRow(symbol: "slider.horizontal.3", title: "Ranking systems", detail: model.defaultSystem?.name ?? "")
-            }
-        }
-    }
-
+    @ViewBuilder
     private var people: some View {
-        group("People") {
-            NavigationLink(value: ProfileDestination.blocked) {
-                SettingsRow(symbol: "hand.raised", title: "Blocked people")
+        NavigationLink(value: ProfileDestination.blocked) {
+            SettingsRow(title: "Blocked people")
+        }
+        .ruled()
+        if model.isModerator {
+            NavigationLink(value: ProfileDestination.moderation) {
+                SettingsRow(title: "Moderation queue")
             }
-            if model.isModerator {
-                RowDivider(inset: SettingsRow.textInset)
-                NavigationLink(value: ProfileDestination.moderation) {
-                    SettingsRow(symbol: "flag", title: "Moderation queue")
-                }
-            }
+            .ruled()
         }
     }
 
     @ViewBuilder
     private var testing: some View {
+        if model.isDemo { demoToolsLink.ruled() }
         #if DEBUG
-        group("Testing") {
-            if model.isDemo {
-                demoToolsLink
-                RowDivider(inset: SettingsRow.textInset)
-            }
-            NavigationLink(value: ProfileDestination.usage) {
-                SettingsRow(symbol: "gauge.with.dots.needle.33percent", title: "Search usage",
-                            detail: "\(model.environment.monitor.todayTotal) today")
-            }
+        NavigationLink(value: ProfileDestination.usage) {
+            SettingsRow(title: "Search usage", detail: "\(model.environment.monitor.todayTotal) today")
         }
-        #else
-        if model.isDemo { group("Testing") { demoToolsLink } }
+        .ruled()
         #endif
     }
 
     private var demoToolsLink: some View {
         let controls = model.environment.demoControls
         return NavigationLink(value: ProfileDestination.demoTools) {
-            SettingsRow(symbol: "theatermasks", title: "Demo tools",
+            SettingsRow(title: "Demo tools",
                         detail: controls.simulateQuotaExhausted || controls.simulateOffline ? "On" : "",
                         showsDemoBadge: true)
         }
     }
 
     private var account: some View {
-        group("Account") {
+        VStack(spacing: 0) {
+            RowDivider(inset: 0)
             Button { confirmSignOut = true } label: {
-                SettingsRow(symbol: "rectangle.portrait.and.arrow.right", title: "Sign out",
-                            tint: Theme.ink, trailingSymbol: nil)
+                SettingsRow(title: "Sign out", trailingSymbol: nil)
             }
             .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out") { Task { await model.signOut() } }
             }
-            RowDivider(inset: SettingsRow.textInset)
+            .ruled()
             Button(role: .destructive) { confirmDelete = true } label: {
-                SettingsRow(symbol: "trash", title: "Delete account",
-                            tint: Theme.warning, titleColor: Theme.warning, trailingSymbol: nil)
+                SettingsRow(title: "Delete account", titleColor: Theme.warning, trailingSymbol: nil)
             }
             .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 AsyncButton("Delete account and all my data", role: .destructive) {
@@ -105,42 +91,28 @@ struct SettingsView: View {
             }
         }
     }
+}
 
-    /// A titled card of rows.
-    private func group<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title)
-            VStack(spacing: 0) { rows() }
-                .buttonStyle(.plain)
-                .card(padding: 4)
-        }
+private extension View {
+    /// A rule under the row, across the full width of the content.
+    func ruled() -> some View {
+        overlay(alignment: .bottom) { RowDivider(inset: 0) }
     }
 }
 
-/// One line in a card of rows. Wrap it in a link or a button.
+/// One plain line in a list of settings. Wrap it in a link or a button.
 struct SettingsRow: View {
-    /// Where the title starts, for lining dividers up with it.
-    static let textInset: CGFloat = 54
-
-    var symbol: String
     var title: String
     var detail = ""
     var showsDemoBadge = false
-    var tint: Color = Theme.tint
     var titleColor: Color = Theme.ink
     /// A chevron opens a screen and an arrow leaves the app. Nil for a row that does neither.
     var trailingSymbol: String? = "chevron.right"
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 30, height: 30)
-                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-                .accessibilityHidden(true)
+        HStack(spacing: 10) {
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(titleColor)
                 .multilineTextAlignment(.leading)
             if showsDemoBadge { DemoBadge(label: "Demo only") }
@@ -151,21 +123,93 @@ struct SettingsRow: View {
             if let trailingSymbol {
                 Image(systemName: trailingSymbol)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.inkSoft)
+                    .foregroundStyle(Theme.ink)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 12)
         .padding(.vertical, 14)
+        .frame(minHeight: 56)
         .contentShape(Rectangle())
     }
 }
 
 // MARK: - Default visibility
 
+/// The default visibility, chosen in place: three words, the chosen one circled by the pen ring.
+/// The heading opens the page that explains each choice.
+private struct VisibilityChoices: View {
+    @Environment(AppModel.self) private var model
+    /// The choice being saved. The ring only moves once the save succeeds.
+    @State private var saving: Visibility?
+
+    var body: some View {
+        let current = model.profile?.defaultVisibility ?? .followers
+        VStack(alignment: .leading, spacing: 6) {
+            NavigationLink(value: ProfileDestination.visibility) {
+                HStack(spacing: 10) {
+                    Text("Default visibility").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityHint("Explains each choice")
+            FlowLayout(spacing: 14, lineSpacing: 4) {
+                ForEach(Visibility.allCases) { option in choice(option, isOn: option == current) }
+            }
+            .disabled(saving != nil)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Default visibility")
+            Text(current.detail)
+                .font(.footnote)
+                .foregroundStyle(Theme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 14)
+    }
+
+    private func choice(_ option: Visibility, isOn: Bool) -> some View {
+        Button { save(option) } label: {
+            HStack(spacing: 6) {
+                Text(option.title)
+                    .font(.subheadline.weight(isOn ? .bold : .medium))
+                    .foregroundStyle(isOn ? Theme.ink : Theme.inkSoft)
+                if saving == option { ProgressView().controlSize(.small).accessibilityLabel("Saving") }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .penRing(isOn, inset: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 10), stretch: true)
+            .animation(Motion.pop, value: isOn)
+            .frame(minHeight: 44)
+            .padding(.trailing, isOn ? 6 : 0) // room for the loop's tail
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.squish)
+        .accessibilityAddTraits(isOn ? [.isSelected] : [])
+    }
+
+    private func save(_ option: Visibility) {
+        guard saving == nil, option != model.profile?.defaultVisibility else { return }
+        saving = option
+        Task {
+            defer { saving = nil }
+            do {
+                try await model.updateProfile { $0.defaultVisibility = option }
+            } catch {
+                model.toast = error.localizedDescription
+            }
+        }
+    }
+}
+
 struct DefaultVisibilityView: View {
     @Environment(AppModel.self) private var model
-    /// The choice being saved. The checkmark only moves once the save succeeds.
+    /// The choice being saved. The ring only moves once the save succeeds.
     @State private var saving: Visibility?
 
     var body: some View {
@@ -173,12 +217,19 @@ struct DefaultVisibilityView: View {
             VStack(alignment: .leading, spacing: Theme.spacing) {
                 Text("The starting visibility for new reviews. You can change it on each visit.")
                     .font(.subheadline).foregroundStyle(Theme.inkSoft)
-                RowPanel(Visibility.allCases, dividerInset: 50, row: row)
-                    .disabled(saving != nil)
+                VStack(spacing: 0) {
+                    RowDivider(inset: 0)
+                    ForEach(Visibility.allCases) { option in
+                        row(option)
+                        RowDivider(inset: 0)
+                    }
+                }
+                .disabled(saving != nil)
                 Text("Anyone can follow you, and followers can read your followers-only reviews. Remove a follower from the Friends tab at any time.")
                     .font(.footnote).foregroundStyle(Theme.inkSoft)
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Default visibility")
@@ -189,32 +240,29 @@ struct DefaultVisibilityView: View {
         let isOn = option == model.profile?.defaultVisibility
         return Button { save(option) } label: {
             HStack(spacing: 12) {
-                Image(systemName: option.symbol)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.tint)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                VStack(alignment: .leading, spacing: 4) {
+                    // The chosen one is circled by the pen ring.
+                    Text(option.title)
+                        .font(.display(.headline, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .penRing(isOn, inset: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 10), stretch: true)
+                        .padding(.leading, -6)
                     Text(option.detail).font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
                 if saving == option {
                     ProgressView().accessibilityLabel("Saving")
-                } else if isOn {
-                    Image(systemName: "checkmark")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Theme.tint)
-                        .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 14)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .animation(Motion.pop, value: isOn)
         .accessibilityAddTraits(isOn ? [.isSelected] : [])
     }
 
@@ -250,7 +298,9 @@ struct DemoToolsView: View {
                 }
                 .font(.subheadline)
                 .tint(Theme.tint)
-                .card()
+                .padding(.vertical, 14)
+                .overlay(alignment: .top) { RowDivider(inset: 0) }
+                .overlay(alignment: .bottom) { RowDivider(inset: 0) }
                 Button("Reset demo data") { confirmReset = true }
                     .buttonStyle(SecondaryButtonStyle(tint: Theme.warning))
                     .confirmationDialog("Reset demo data?", isPresented: $confirmReset, titleVisibility: .visible) {
@@ -259,7 +309,8 @@ struct DemoToolsView: View {
                         Text("This clears everything you've added or changed in the demo, including your profile, and restores the starting restaurants and visits.")
                     }
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Demo tools")
@@ -284,7 +335,7 @@ struct UsageView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle("Today", detail: "\(monitor.todayTotal) of \(monitor.limits.perDay) allowed on this device")
                     ProgressView(value: Double(min(monitor.todayTotal, monitor.limits.perDay)), total: Double(monitor.limits.perDay))
-                        .tint(monitor.todayTotal >= monitor.limits.perDay ? Theme.warning : Theme.positive)
+                        .tint(monitor.todayTotal >= monitor.limits.perDay ? Theme.warning : Theme.ink)
                     ForEach(PlacesRequestKind.allCases) { kind in
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 1) {
@@ -295,9 +346,10 @@ struct UsageView: View {
                             Text("\(monitor.todayCounts[kind] ?? 0)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.ink)
                         }
                         .accessibilityElement(children: .combine)
+                        .padding(.vertical, 4)
+                        .overlay(alignment: .bottom) { RowDivider(inset: 0).offset(y: 5) }
                     }
                 }
-                .card()
 
                 VStack(alignment: .leading, spacing: 8) {
                     SectionTitle("Limits")
@@ -310,9 +362,10 @@ struct UsageView: View {
                     Text("Set in Config/App.xcconfig. These are a safety net on the device; real spending limits belong in Google Cloud quotas.")
                         .font(.caption).foregroundStyle(Theme.inkSoft)
                 }
-                .card()
+                .padding(.top, 12)
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Search usage")

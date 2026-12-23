@@ -12,20 +12,23 @@ struct MapPin: Identifiable, Hashable {
     var id: String // provider place ID
     var coordinate: Coordinate
     var kind: Kind
-
-    var color: UIColor {
-        switch kind {
-        case .wantToTry: UIColor(hex: Theme.cobaltHex)
-        case .visited: UIColor(Theme.positive)
-        case .result: UIColor(hex: Theme.coralHex)
-        }
-    }
+    /// Your latest total for a visited place, printed on its pin.
+    var score: Int? = nil
 
     var symbol: String {
         switch kind {
         case .wantToTry: "bookmark.fill"
         case .visited: "checkmark"
         case .result: "fork.knife"
+        }
+    }
+
+    /// What VoiceOver calls the pin: "Visited, 8 out of 10".
+    var accessibilityLabel: String {
+        switch kind {
+        case .wantToTry: "Want to try"
+        case .visited: score.map { "Visited, \($0) out of \(RankingRules.totalPoints)" } ?? "Visited"
+        case .result: "Search result"
         }
     }
 }
@@ -64,7 +67,7 @@ struct RestaurantMap: View {
                           onMove: onMove, onSelectGroup: onSelectGroup)
         } else {
             AppleMapView(pins: pins, selection: $selection, camera: camera, showsUserLocation: showsUserLocation,
-                         onMove: onMove, onSelectGroup: onSelectGroup)
+                         bottomInset: bottomInset, onMove: onMove, onSelectGroup: onSelectGroup)
         }
     }
 }
@@ -76,6 +79,8 @@ struct AppleMapView: UIViewRepresentable {
     @Binding var selection: String?
     var camera: MapCameraRequest?
     var showsUserLocation: Bool
+    /// Keeps Apple's logo and Legal link clear of the card and the floating tab bar.
+    var bottomInset: CGFloat = 0
     var onMove: (Coordinate, Double, GeoBounds) -> Void
     /// A count marker was tapped: the place IDs it stands for.
     var onSelectGroup: ([String]) -> Void
@@ -92,14 +97,19 @@ struct AppleMapView: UIViewRepresentable {
         let map = MKMapView()
         map.delegate = context.coordinator
         MapStyle.apply(to: map)
-        map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: "pin")
-        map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier)
+        map.register(MKAnnotationView.self, forAnnotationViewWithReuseIdentifier: "pin")
+        map.register(MKAnnotationView.self, forAnnotationViewWithReuseIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier)
         return map
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.parent = self
         map.showsUserLocation = showsUserLocation
+        let margins = UIEdgeInsets(top: 0, left: 8, bottom: bottomInset, right: 8)
+        if map.layoutMargins != margins {
+            map.insetsLayoutMarginsFromSafeArea = false
+            map.layoutMargins = margins
+        }
 
         let existing = map.annotations.compactMap { $0 as? PinAnnotation }
         let wanted = Set(pins)
@@ -127,7 +137,7 @@ struct AppleMapView: UIViewRepresentable {
             for annotation in map.annotations.compactMap({ $0 as? PinAnnotation }) where changed.contains(annotation.pin.id) {
                 let isSelected = annotation.pin.id == selection
                 let tapped = map.selectedAnnotations.contains { $0 === annotation }
-                if let view = map.view(for: annotation) as? MKMarkerAnnotationView, !isSelected || tapped {
+                if let view = map.view(for: annotation), !isSelected || tapped {
                     Coordinator.style(view, for: annotation.pin, selected: isSelected)
                 } else {
                     readd.append(annotation)
@@ -158,32 +168,33 @@ struct AppleMapView: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if let cluster = annotation as? MKClusterAnnotation {
                 let view = mapView.dequeueReusableAnnotationView(
-                    withIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier, for: annotation) as? MKMarkerAnnotationView
-                view?.markerTintColor = UIColor(hex: Theme.inkHex)
-                view?.glyphTintColor = .white
-                view?.glyphText = "\(cluster.memberAnnotations.count)"
-                view?.accessibilityLabel = "\(cluster.memberAnnotations.count) restaurants. Double tap to see them."
+                    withIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier, for: annotation)
+                view.image = MapStyle.clusterBadge(count: cluster.memberAnnotations.count)
+                view.centerOffset = .zero
+                view.collisionMode = .circle
+                view.displayPriority = .required
+                view.isAccessibilityElement = true
+                view.accessibilityLabel = "\(cluster.memberAnnotations.count) restaurants. Double tap to see them."
                 return view
             }
             guard let annotation = annotation as? PinAnnotation else { return nil }
-            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "pin", for: annotation) as? MKMarkerAnnotationView
-            view?.glyphImage = UIImage(systemName: annotation.pin.symbol)
-            view?.accessibilityLabel = switch annotation.pin.kind {
-            case .wantToTry: "Want to try"
-            case .visited: "Visited"
-            case .result: "Search result"
-            }
-            if let view { Self.style(view, for: annotation.pin, selected: annotation.pin.id == parent.selection) }
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "pin", for: annotation)
+            view.canShowCallout = false
+            view.centerOffset = .zero
+            view.collisionMode = .circle
+            view.isAccessibilityElement = true
+            Self.style(view, for: annotation.pin, selected: annotation.pin.id == parent.selection)
             return view
         }
 
-        /// The selected pin is inverted (white with the symbol in the pin's colour), always shown,
-        /// and kept out of clusters so it can't be hidden inside a count marker.
-        static func style(_ view: MKMarkerAnnotationView, for pin: MapPin, selected: Bool) {
-            view.markerTintColor = selected ? .white : pin.color
-            view.glyphTintColor = selected ? pin.color : .white
+        /// The same paper badges as the live map. The selected pin is circled by the pen ring,
+        /// always shown, and kept out of clusters so it can't be hidden inside a count marker.
+        static func style(_ view: MKAnnotationView, for pin: MapPin, selected: Bool) {
+            view.image = MapStyle.badge(for: pin, selected: selected)
+            view.accessibilityLabel = selected ? "\(pin.accessibilityLabel), selected" : pin.accessibilityLabel
             view.clusteringIdentifier = selected ? nil : "restaurant"
             view.displayPriority = selected || pin.kind != .result ? .required : .defaultHigh
+            view.zPriority = selected ? .max : pin.kind == .visited ? .defaultSelected : .defaultUnselected
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -360,8 +371,9 @@ struct GoogleMapView: UIViewRepresentable {
                     let lat = group.map(\.coordinate.latitude).reduce(0, +) / Double(group.count)
                     let lng = group.map(\.coordinate.longitude).reduce(0, +) / Double(group.count)
                     marker = GMSMarker(position: CLLocationCoordinate2D(latitude: lat, longitude: lng))
-                    marker.iconView = Self.clusterView(count: group.count)
+                    marker.icon = MapStyle.clusterBadge(count: group.count)
                     marker.groundAnchor = CGPoint(x: 0.5, y: 0.5)
+                    marker.zIndex = 3
                     marker.userData = group.map(\.id)
                     marker.accessibilityLabel = "\(group.count) restaurants. Double tap to see them."
                 }
@@ -384,36 +396,17 @@ struct GoogleMapView: UIViewRepresentable {
             marker.icon = badge(for: pin, selected: isSelected)
             marker.groundAnchor = CGPoint(x: 0.5, y: 0.5)
             marker.userData = [pin.id]
-            marker.zIndex = isSelected ? 10 : 1
-            let label = switch pin.kind {
-            case .wantToTry: "Want to try"
-            case .visited: "Visited"
-            case .result: "Search result"
-            }
-            marker.accessibilityLabel = isSelected ? "\(label), selected" : label
+            marker.zIndex = isSelected ? 10 : pin.kind == .visited ? 2 : 1
+            marker.accessibilityLabel = isSelected ? "\(pin.accessibilityLabel), selected" : pin.accessibilityLabel
             return marker
         }
 
         private func badge(for pin: MapPin, selected: Bool) -> UIImage {
-            let key = "\(pin.kind)-\(selected)"
+            let key = "\(pin.kind)-\(pin.score.map(String.init) ?? "none")-\(selected)"
             if let badge = badges[key] { return badge }
             let badge = MapStyle.badge(for: pin, selected: selected)
             badges[key] = badge
             return badge
-        }
-
-        private static func clusterView(count: Int) -> UIView {
-            let label = UILabel(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
-            label.text = "\(count)"
-            label.textAlignment = .center
-            label.font = UIFont.systemFont(ofSize: 15, weight: .bold).fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: 15) } ?? .systemFont(ofSize: 15, weight: .bold)
-            label.textColor = .white
-            label.backgroundColor = UIColor(hex: Theme.inkHex)
-            label.layer.cornerRadius = 20
-            label.layer.borderWidth = 2
-            label.layer.borderColor = UIColor.white.cgColor
-            label.clipsToBounds = true
-            return label
         }
 
         func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {

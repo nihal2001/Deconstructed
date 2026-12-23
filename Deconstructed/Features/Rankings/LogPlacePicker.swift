@@ -78,15 +78,18 @@ struct LogPlacePicker: View {
                                                 for: (drafts + wantToTry + beenBefore).map(\.restaurantID)))
                     }
                 }
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Theme.spacing)
             }
-            .screenBackground()
+            .partialSheetBackground()
             .navigationTitle("Log a visit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+        // Opened from Rankings, so it stays on the Rankings blue rather than glass.
+        .ground(.rank)
     }
 
     // MARK: Sections
@@ -95,12 +98,13 @@ struct LogPlacePicker: View {
         Button {
             choose(.search)
         } label: {
+            // Looks like the search well it leads to.
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass")
-                    .font(.headline).foregroundStyle(Theme.tint)
+                    .font(.headline).foregroundStyle(Theme.ink)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Search for a place").font(.display(.headline)).foregroundStyle(Theme.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Search for a place").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
                     Text("Opens Discover").font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
                 .multilineTextAlignment(.leading)
@@ -109,7 +113,9 @@ struct LogPlacePicker: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
                     .accessibilityHidden(true)
             }
-            .card(padding: 14)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.squish)
@@ -124,9 +130,16 @@ struct LogPlacePicker: View {
             SectionTitle(title, actionTitle: isShortened ? "See all \(entries.count)" : nil) {
                 withAnimation(.snappy) { showsAll.wrappedValue = true }
             }
-            RowPanel(isShortened ? Array(entries.prefix(Self.previewCount)) : entries) { entry in
-                row(entry)
+            // Plain rows on the ground, split by rules. The rows bring their own inset, so the
+            // list steps back out to the margin.
+            VStack(spacing: 0) {
+                ForEach(Array((isShortened ? Array(entries.prefix(Self.previewCount)) : entries).enumerated()),
+                        id: \.element.id) { index, entry in
+                    if index > 0 { RowDivider(inset: 14).padding(.trailing, 14) }
+                    row(entry)
+                }
             }
+            .padding(.horizontal, -14)
         }
     }
 

@@ -21,7 +21,7 @@ struct SystemPickerSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
                     if clearsScores {
                         Text("Switching clears the scores you've entered.")
                             .font(.footnote)
@@ -29,16 +29,16 @@ struct SystemPickerSheet: View {
                     }
                     if !standard.isEmpty {
                         SectionTitle("Standard", detail: "Public ratings count toward community scores.")
-                        ForEach(standard) { option($0) }
+                        options(standard)
                     }
                     SectionTitle("Yours", detail: "Scores stay yours and don't join community scores.")
-                    ForEach(custom) { option($0) }
+                    options(custom)
                     if custom.isEmpty {
                         Button("Create your own system") { showEditor = true }
                             .buttonStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, Theme.spacing)
+                .padding(.horizontal, Theme.margin)
                 .padding(.bottom, Theme.spacing)
             }
             .partialSheetBackground()
@@ -66,6 +66,18 @@ struct SystemPickerSheet: View {
         .presentationDetents([.medium, .large], selection: Binding(
             get: { detent ?? (model.selectableSystems.count > 3 ? .large : .medium) },
             set: { detent = $0 }))
+        // A choice about this visit, so it sits on the visit's lilac, never on glass.
+        .ground(.place)
+    }
+
+    /// Flat rows on the paper, ruled apart.
+    private func options(_ systems: [RankingSystem]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(systems) { system in
+                if system.id != systems.first?.id { RowDivider(inset: 0) }
+                option(system)
+            }
+        }
     }
 
     private func option(_ system: RankingSystem) -> some View {
@@ -90,16 +102,16 @@ struct SystemOptionCard: View {
     var showsKind = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(system.name).font(.display(.title3)).foregroundStyle(Theme.ink)
+                // The chosen system's name is circled by the pen ring.
+                Text(system.name)
+                    .font(.display(.title3, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .penRing(isSelected, inset: EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 16), stretch: true)
                 if showsKind { SystemKindTag(system: system) }
                 if model.defaultSystem?.id == system.id { Tag(text: "Default", symbol: "star.fill", tone: .accent) }
                 Spacer(minLength: 0)
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.tint).font(.title3)
-                        .accessibilityHidden(true)
-                }
             }
             if !system.summary.isBlank {
                 Text(system.summary)
@@ -111,13 +123,10 @@ struct SystemOptionCard: View {
                 AllocationStrip(criteria: version.criteria)
             }
         }
-        .card()
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                    .strokeBorder(Theme.tint, lineWidth: 2)
-            }
-        }
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .animation(Motion.pop, value: isSelected)
     }
 }
 

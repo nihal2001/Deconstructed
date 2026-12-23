@@ -26,7 +26,8 @@ struct SystemDetailView: View {
         ScrollView {
             if let system = model.systems[systemID] {
                 content(system)
-                    .padding(Theme.spacing)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.vertical, Theme.spacing)
             } else {
                 EmptyState(symbol: "questionmark.circle", title: "System not found", message: "It may have been deleted.")
             }
@@ -39,6 +40,8 @@ struct SystemDetailView: View {
         .sheet(item: $editing) { system in
             SystemEditorView(system: system) { _ in }
         }
+        // Ranking systems sit on the Profile's paper, wherever they are opened from.
+        .ground(.profile)
     }
 
     @ToolbarContentBuilder
@@ -69,7 +72,7 @@ struct SystemDetailView: View {
         let criteria = model.currentVersion(of: system)?.criteria ?? system.draft?.criteria ?? []
         let versions = model.versions(of: system.id)
 
-        return VStack(alignment: .leading, spacing: 20) {
+        return VStack(alignment: .leading, spacing: 28) {
             keyPanel(system, criteria: criteria)
             CriterionMeanings(criteria: criteria)
             if versions.count > 1 || model.hasRatings(system) {
@@ -89,25 +92,27 @@ struct SystemDetailView: View {
 
     // MARK: Key panel
 
+    /// The title flat on the ground, then what kind it is, what it is for and how it splits ten.
     private func keyPanel(_ system: RankingSystem, criteria: [Criterion]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(system.name)
-                .font(.display(.largeTitle, weight: .bold))
+                .font(.display(.largeTitle))
                 .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             tags(system)
             if !system.summary.isBlank { ClampedText(text: system.summary) }
             if !criteria.isEmpty { AllocationStrip(criteria: criteria) }
             mainButton(system)
         }
-        .hero()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Neutral tags: the coloured ones are too dark to read on the key panel.
+    /// Plain tags; the default is circled by the pen ring rather than tagged.
     private func tags(_ system: RankingSystem) -> some View {
-        FlowLayout(spacing: 6) {
+        FlowLayout(spacing: 8, lineSpacing: 6) {
+            if model.defaultSystem?.id == system.id { DefaultMark() }
             KeyPanelKindTag(system: system)
-            if model.defaultSystem?.id == system.id { Tag(text: "Default", symbol: "star.fill") }
             if model.isArchived(system) { Tag(text: "Archived", symbol: "archivebox") }
             if system.isDraftOnly { Tag(text: "Draft", symbol: "pencil") }
             if system.hasUnpublishedEdits { Tag(text: "Unpublished edits", symbol: "pencil") }
@@ -180,6 +185,7 @@ private struct ClampedText: View {
                 } label: {
                     Text(isOpen ? "Less" : "More")
                         .fontWeight(.semibold)
+                        .underline()
                         .foregroundStyle(Theme.ink)
                         .padding(.vertical, 12)
                         .padding(.trailing, 24)
@@ -203,28 +209,29 @@ private struct VersionsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            RowDivider(inset: 0)
             DisclosureRow(title: "Versions", detail: "\(versions.count) version\(versions.count == 1 ? "" : "s")",
                           isOpen: $isOpen)
             if isOpen {
                 ForEach(versions) { version in
-                    RowDivider(inset: 16)
+                    RowDivider(inset: 0)
                     line(version)
                 }
-                RowDivider(inset: 16)
+                RowDivider(inset: 0)
                 Text("Each rating keeps the version it was made with. Old ratings are never recalculated.")
                     .font(.footnote)
                     .foregroundStyle(Theme.inkSoft)
-                    .padding(16)
+                    .padding(.vertical, 14)
             }
+            RowDivider(inset: 0)
         }
-        .card(padding: 0)
     }
 
     private func line(_ version: SystemVersion) -> some View {
         let count = model.visits.filter { $0.activeRevision?.versionID == version.id }.count
         return VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text("Version \(version.number)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text("Version \(version.number)").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
                 if version.id == system.currentVersionID { Tag(text: "Current", tone: .positive) }
                 Spacer()
                 Text("\(count) rating\(count == 1 ? "" : "s")").font(.footnote).foregroundStyle(Theme.inkSoft)
@@ -232,8 +239,7 @@ private struct VersionsPanel: View {
             Text(version.allocationSummary).font(.footnote).foregroundStyle(Theme.inkSoft)
             Text("Published \(version.publishedAt.visitFormatted)").font(.caption).foregroundStyle(Theme.inkSoft)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 }

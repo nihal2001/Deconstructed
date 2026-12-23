@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Your score beside the community's, then the criteria behind them. Criteria are compared row
-/// by row only when both scores use the same system version.
+/// Your score beside the community's, then the criteria behind them as tally rows split by
+/// rules. Criteria are compared row by row only when both scores use the same system version.
 struct RestaurantScoresSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -15,35 +15,16 @@ struct RestaurantScoresSection: View {
     @State private var showsInfo = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            title
+        VStack(alignment: .leading, spacing: 0) {
             if let visit, let revision = visit.activeRevision {
                 scored(visit, revision)
             } else {
                 unscored
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Scores")
         .sheet(isPresented: $showsInfo) { CommunityScoresInfo() }
-    }
-
-    private var title: some View {
-        HStack(spacing: 4) {
-            SectionTitle("Scores")
-            Button {
-                showsInfo = true
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.body)
-                    .foregroundStyle(Theme.tint)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.squish)
-            .accessibilityLabel("How community scores work")
-            // A full-size target that doesn't push the title around.
-            .padding(.vertical, -10)
-            .padding(.top, 8)
-        }
     }
 
     // MARK: You have scored it
@@ -52,87 +33,141 @@ struct RestaurantScoresSection: View {
     private func scored(_ visit: Visit, _ revision: RatingRevision) -> some View {
         let matching = community?.first { $0.versionID == revision.versionID }
         tiles(visit, revision, bucket: matching ?? community?.first)
+            .padding(.bottom, 14)
         if let communityError, community == nil {
             ErrorBanner(message: communityError, retry: retry)
+                .padding(.bottom, 14)
         }
         if let matching {
             CriteriaComparison(scores: revision.scores, community: matching)
             let others = (community ?? []).filter { $0.id != matching.id }
             if !others.isEmpty {
                 label("Community, other systems")
-                ForEach(others) { CommunityScoreCard(score: $0) }
+                    .padding(.top, 24)
+                    .padding(.bottom, 10)
+                communityBlocks(others)
             }
         } else {
             let others = community ?? []
             if !others.isEmpty {
                 note("These use different criteria, so compare them with care.")
+                    .padding(.bottom, 10)
             }
             if let version = model.version(revision.versionID) {
-                VStack(alignment: .leading, spacing: 12) {
-                    label("You")
-                    BreakdownList(version: version, scores: revision.scores, showsDescriptions: false)
-                }
-                .card()
+                YourCriteria(version: version, scores: revision.scores)
             }
             if !others.isEmpty {
                 label("Community")
-                ForEach(others) { CommunityScoreCard(score: $0) }
+                    .padding(.top, 24)
+                    .padding(.bottom, 10)
+                communityBlocks(others)
             }
         }
     }
 
     private func tiles(_ visit: Visit, _ revision: RatingRevision, bucket: CommunityScore?) -> some View {
         let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         return layout {
             NavigationLink(value: Route.visit(visit, author: nil)) {
                 YourScoreTile(visit: visit, revision: revision)
             }
             .buttonStyle(.squish)
             CommunityScoreTile(bucket: bucket, isLoading: community == nil && communityError == nil,
-                               failed: community == nil && communityError != nil)
+                               failed: community == nil && communityError != nil, info: infoButton)
         }
-        // Both tiles take the height of the taller one.
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: You haven't
 
     @ViewBuilder
     private var unscored: some View {
+        HStack(spacing: 0) {
+            label("Community")
+            infoButton
+        }
+        .padding(.bottom, 6)
         if let community {
             if let largest = community.first {
-                label("Community")
-                CommunityScoreCard(score: largest)
+                CommunityBlock(score: largest)
                 note("Log a visit to see your score beside this.")
-                ForEach(community.dropFirst()) { CommunityScoreCard(score: $0) }
+                    .padding(.top, 12)
+                if community.count > 1 {
+                    communityBlocks(Array(community.dropFirst()))
+                        .padding(.top, 20)
+                }
             } else {
                 Text("No public ratings with a standard system yet.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkSoft)
-                    .card()
             }
         } else if let communityError {
             ErrorBanner(message: communityError, retry: retry)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 72)
-                .sunkWell()
                 .accessibilityLabel("Loading community scores")
         }
     }
 
+    private func communityBlocks(_ scores: [CommunityScore]) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ForEach(scores) { CommunityBlock(score: $0) }
+        }
+    }
+
+    // MARK: Pieces
+
+    private var infoButton: some View {
+        Button {
+            showsInfo = true
+        } label: {
+            Image(systemName: "info.circle")
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkSoft)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.squish)
+        .accessibilityLabel("How community scores work")
+        // A full-size target that doesn't push the line around.
+        .padding(.vertical, -14)
+        .padding(.leading, -10)
+    }
+
     private func label(_ text: String) -> some View {
-        Text(text).font(.dataKey).foregroundStyle(Theme.inkSoft).accessibilityAddTraits(.isHeader)
+        Text(text).font(.subheadline).foregroundStyle(Theme.inkSoft).accessibilityAddTraits(.isHeader)
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.footnote).foregroundStyle(Theme.inkSoft)
+        Text(text).font(.footnote).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Your latest rating in half the page's width. The whole tile opens the visit, which is the
-/// only way there when you have been once, so it keeps its chevron.
+/// A total set big in Bricolage with a small "/10", for the two numbers at the top of the
+/// scores: yours and the community's.
+private struct BigTotal: View {
+    var text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(text)
+                .font(.display(size: 58, relativeTo: .largeTitle))
+                .foregroundStyle(Theme.ink)
+                .contentTransition(.numericText())
+            Text("/\(RankingRules.totalPoints)")
+                .font(.system(.callout, weight: .medium))
+                .foregroundStyle(Theme.inkSoft)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Your latest rating in half the page's width, flat on the ground. The whole tile opens the
+/// visit, which is the only way there when you have been once, so it keeps its chevron.
 private struct YourScoreTile: View {
     @Environment(AppModel.self) private var model
     var visit: Visit
@@ -147,29 +182,23 @@ private struct YourScoreTile: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("You").font(.dataKey).foregroundStyle(Theme.inkSoft)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text("You").font(.subheadline).foregroundStyle(Theme.inkSoft)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
             }
-            if let version {
-                ScoreRing(version: version, scores: revision.scores, total: revision.total, diameter: 72)
-                FlowLayout(spacing: 6) {
-                    Text(model.systemName(revision.systemID)).font(.display(.headline)).foregroundStyle(Theme.ink)
-                    if isCustom { Tag(text: "Custom", tone: .saved) }
-                    if showsVersion { Tag(text: "v\(version.number)") }
-                }
-            } else {
-                ScoreBadge(total: revision.total, systemName: model.systemName(revision.systemID), isCustom: isCustom)
-            }
-            Text("Visited \(visit.visitedOn.visitFormatted)")
+            BigTotal(text: revision.total.map(String.init) ?? "–")
+            Text(visit.visitedOn.visitFormatted)
                 .font(.footnote)
                 .foregroundStyle(Theme.inkSoft)
+            FlowLayout(spacing: 6, lineSpacing: 4) {
+                Text(model.systemName(revision.systemID)).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                if isCustom { Tag(text: "Custom", tone: .saved) }
+                if showsVersion, let version { Tag(text: "v\(version.number)") }
+            }
         }
         .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .card(padding: 14)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
@@ -186,127 +215,207 @@ private struct YourScoreTile: View {
     }
 }
 
-/// The community's average beside yours: a sunk well, never glass, so it can't pass for your own.
-private struct CommunityScoreTile: View {
+/// The community's average beside yours, labelled so it can't pass for your own.
+private struct CommunityScoreTile<Info: View>: View {
     var bucket: CommunityScore?
     var isLoading: Bool
     var failed: Bool
+    var info: Info
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Community").font(.dataKey).foregroundStyle(Theme.inkSoft)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 0) {
+                Text("Community").font(.subheadline).foregroundStyle(Theme.inkSoft)
+                info
+            }
             if let bucket {
                 average(bucket)
             } else if isLoading {
                 ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 72)
+                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                     .accessibilityLabel("Loading community scores")
             } else {
                 Text(failed ? "Couldn't load" : "No public ratings with a standard system yet")
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkSoft)
+                    .padding(.top, 6)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .sunkWell(padding: 14)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func average(_ bucket: CommunityScore) -> some View {
         let people = "\(bucket.userCount) \(bucket.userCount == 1 ? "person" : "people")"
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(bucket.formattedAverage)
-                    .font(.display(.largeTitle, weight: .bold))
-                    .foregroundStyle(Theme.ink)
-                Text("/\(RankingRules.totalPoints)")
-                    .font(.display(.headline, weight: .regular))
-                    .foregroundStyle(Theme.inkSoft)
-            }
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(minHeight: 72) // lines up with the ring in your tile
-            Text("\(bucket.systemName) v\(bucket.versionNumber)").font(.display(.headline)).foregroundStyle(Theme.ink)
+        return VStack(alignment: .leading, spacing: 4) {
+            BigTotal(text: bucket.formattedAverage)
             Text(people).font(.footnote).foregroundStyle(Theme.inkSoft)
+            Text("\(bucket.systemName) v\(bucket.versionNumber)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
             if bucket.isLimited {
                 Tag(text: "Limited ratings", symbol: "person.badge.clock", tone: .warning)
+                    .padding(.top, 2)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Average \(bucket.formattedAverage) out of \(RankingRules.totalPoints), \(bucket.systemName) version \(bucket.versionNumber), \(people)\(bucket.isLimited ? ". Limited ratings." : "")")
+        .accessibilityLabel("Community average \(bucket.formattedAverage) out of \(RankingRules.totalPoints), \(bucket.systemName) version \(bucket.versionNumber), \(people)\(bucket.isLimited ? ". Limited ratings." : "")")
     }
 }
 
-/// Your points beside the community's average for each criterion. The rows come from the
-/// community's own version, so only pass scores given under that version.
+/// Your points as a tally for each criterion, with the community's average for it alongside.
+/// The rows come from the community's own version, so only pass scores given under that version.
 private struct CriteriaComparison: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .subheadline) private var yourWidth: CGFloat = 40
-    @ScaledMetric(relativeTo: .subheadline) private var communityWidth: CGFloat = 80
     var scores: [UUID: Int]
     var community: CommunityScore
 
     var body: some View {
-        VStack(spacing: 12) {
-            // Three columns don't fit at the largest sizes, so each number carries its own label.
-            if !typeSize.isAccessibilitySize { header }
+        VStack(spacing: 0) {
             ForEach(Array(community.criterionAverages.enumerated()), id: \.element.id) { index, item in
-                row(item, color: Theme.criterionColor(index))
+                RowDivider(inset: 0)
+                row(item, index: index)
             }
+            RowDivider(inset: 0)
         }
-        .card()
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
-            Text("You").frame(width: yourWidth, alignment: .trailing)
-            Text("Community").frame(width: communityWidth, alignment: .trailing)
-        }
-        .font(.dataKey)
-        .foregroundStyle(Theme.inkSoft)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .accessibilityHidden(true) // every row says whose number is whose
-    }
-
-    private func row(_ item: CriterionAverage, color: Color) -> some View {
+    private func row(_ item: CriterionAverage, index: Int) -> some View {
         let score = scores[item.criterion.id]
-        let yours = "\(score.map(String.init) ?? "–")/\(item.criterion.maxPoints)"
         let average = item.average.formatted(.number.precision(.fractionLength(1)))
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle().fill(color).frame(width: 9, height: 9)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.criterion.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                if let level = score.flatMap(item.criterion.level(for:)), !level.label.isBlank {
-                    Text(level.label).font(.footnote).foregroundStyle(Theme.inkSoft)
-                }
-                if typeSize.isAccessibilitySize {
-                    Text("You \(yours)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text("Community \(average)").font(.subheadline).foregroundStyle(Theme.inkSoft)
-                }
+        let tally = TallyRow(points: score, max: item.criterion.maxPoints, color: Theme.criterionColor(index), slot: index)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                name(item).frame(minWidth: 96, alignment: .leading)
+                tally
+                labels(item, score: score, average: average)
+                Spacer(minLength: 8)
+                points(score)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !typeSize.isAccessibilitySize {
-                Text(yours)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: yourWidth, alignment: .trailing)
-                Text(average)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.inkSoft)
-                    .frame(width: communityWidth, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    name(item)
+                    Spacer(minLength: 8)
+                    points(score)
+                }
+                labels(item, score: score, average: average)
+                tally
             }
         }
-        .monospacedDigit()
+        .padding(.vertical, 12)
+        .frame(minHeight: 50)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(item, score: score, average: average))
+    }
+
+    private func name(_ item: CriterionAverage) -> some View {
+        Text(item.criterion.name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink)
+    }
+
+    private func labels(_ item: CriterionAverage, score: Int?, average: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if let level = score.flatMap(item.criterion.level(for:)), !level.label.isBlank {
+                Text(level.label).font(.subheadline).foregroundStyle(Theme.inkSoft)
+            }
+            Text("Community \(average)").font(.caption).foregroundStyle(Theme.inkSoft).monospacedDigit()
+        }
+        .lineLimit(1)
+    }
+
+    private func points(_ score: Int?) -> some View {
+        Text(score.map(String.init) ?? "–")
+            .font(.display(.title3))
+            .foregroundStyle(score == nil ? Theme.inkSoft : Theme.ink)
+            .monospacedDigit()
     }
 
     private func spoken(_ item: CriterionAverage, score: Int?, average: String) -> String {
         let level = score.flatMap(item.criterion.level(for:)).map { ", \($0.displayLabel)" } ?? ""
         let yours = score.map { "you \($0) out of \(item.criterion.maxPoints)\(level)" } ?? "you didn't score this"
         return "\(item.criterion.name): \(yours). Community average \(average)."
+    }
+}
+
+/// Your criteria alone, when there's no community score on the same version to set them beside.
+private struct YourCriteria: View {
+    var version: SystemVersion
+    var scores: [UUID: Int]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(version.criteria.enumerated()), id: \.element.id) { index, criterion in
+                RowDivider(inset: 0)
+                BreakdownRow(criterion: criterion, score: scores[criterion.id], color: Theme.criterionColor(index),
+                             showsDescription: false, slot: index)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 50)
+            }
+            RowDivider(inset: 0)
+        }
+    }
+}
+
+/// A community average for one standard system version, flat on the ground: its number, who
+/// it comes from, then each criterion's average as a tally split by rules.
+private struct CommunityBlock: View {
+    var score: CommunityScore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(score.formattedAverage)
+                    .font(.display(.title))
+                    .foregroundStyle(Theme.ink)
+                Text("/\(RankingRules.totalPoints)")
+                    .font(.system(.subheadline, weight: .medium))
+                    .foregroundStyle(Theme.inkSoft)
+                Spacer(minLength: 8)
+                if score.isLimited {
+                    Tag(text: "Limited ratings", symbol: "person.badge.clock", tone: .warning)
+                }
+            }
+            .monospacedDigit()
+            Text("\(score.systemName) · version \(score.versionNumber) · \(score.userCount) \(score.userCount == 1 ? "person" : "people")")
+                .font(.footnote)
+                .foregroundStyle(Theme.inkSoft)
+                .padding(.bottom, 6)
+
+            VStack(spacing: 0) {
+                ForEach(Array(score.criterionAverages.enumerated()), id: \.element.id) { index, item in
+                    RowDivider(inset: 0)
+                    row(item, index: index)
+                }
+                RowDivider(inset: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Community score, \(score.systemName) version \(score.versionNumber): \(score.formattedAverage) out of 10 from \(score.userCount) \(score.userCount == 1 ? "person" : "people")\(score.isLimited ? ". Limited ratings." : "")")
+    }
+
+    private func row(_ item: CriterionAverage, index: Int) -> some View {
+        let average = item.average.formatted(.number.precision(.fractionLength(1)))
+        let name = Text(item.criterion.name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink)
+        let tally = TallyRow(points: Int(min(item.average, Double(item.criterion.maxPoints)).rounded()),
+                             max: item.criterion.maxPoints, color: Theme.criterionColor(index), slot: index)
+        let number = Text("\(average)/\(item.criterion.maxPoints)")
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(Theme.inkSoft)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                name.frame(minWidth: 96, alignment: .leading)
+                tally
+                Spacer(minLength: 8)
+                number
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    name
+                    Spacer(minLength: 8)
+                    number
+                }
+                tally
+            }
+        }
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.criterion.name) average \(average) out of \(item.criterion.maxPoints)")
     }
 }
 
@@ -324,7 +433,8 @@ private struct CommunityScoresInfo: View {
                 .font(.body)
                 .foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Theme.spacing)
             }
             .partialSheetBackground()
             .navigationTitle("How community scores work")
@@ -332,19 +442,12 @@ private struct CommunityScoresInfo: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
+                        .tint(Theme.ink)
                 }
             }
         }
+        .ground(.place)
         .presentationDetents([.medium, .large])
-    }
-}
-
-private extension View {
-    /// The quiet surface `CommunityScoreCard` uses, for community content in other shapes.
-    func sunkWell(padding: CGFloat = Theme.spacing) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-        return self.padding(padding)
-            .background(Theme.fill.opacity(0.7), in: shape)
-            .overlay { shape.strokeBorder(Theme.rule, lineWidth: 1) }
     }
 }

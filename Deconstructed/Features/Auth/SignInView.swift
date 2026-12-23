@@ -44,34 +44,89 @@ final class AppleConfirmation: NSObject, ASAuthorizationControllerDelegate, ASAu
 
 struct SignInView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var nonce = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
+    @State private var showsSample = false
+
+    private static let sampleID = "sample"
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Deconstructed")
-                        .font(.display(.largeTitle, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                    Text("Restaurant scores you can explain. Pick a rubric, score each part, and the total takes care of itself.")
-                        .font(.title3)
-                        .foregroundStyle(Theme.inkSoft)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    hero
+                    VStack(alignment: .leading, spacing: 28) {
+                        intro
+                        if showsSample { sample.id(Self.sampleID).transition(.opacity) }
+                        if model.isDemo { buildNote }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 24)
                 }
-                .hero(padding: 24)
-                .padding(.top, 28)
-
-                sample
-
-                if model.isDemo { buildNote }
             }
-            .padding(24)
+            .floatingFooter { footer(proxy) }
+            .onChange(of: showsSample) { _, shown in
+                // Once the example is in the page, take the reader to it.
+                guard shown else { return }
+                withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(Self.sampleID, anchor: .top) }
+            }
         }
-        .floatingFooter { footer }
         .screenBackground()
+        // Sign in sits at night: aubergine paper, pale ink.
+        .ground(.total)
+        // Pale status bar text on the dark ground.
+        .preferredColorScheme(.dark)
+    }
+
+    /// Four famous dishes cut from paper, spilling off the edges of the top half.
+    private var hero: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let unit = min(w, h * 0.975)
+            ZStack {
+                dish("ramen", size: unit * 0.47, x: w * 0.18, y: h * 0.29)
+                dish("pizza", size: unit * 0.45, x: w * 0.86, y: h * 0.22)
+                dish("tacos", size: unit * 0.38, x: w * 0.23, y: h * 0.76)
+                dish("nigiri", size: unit * 0.44, x: w * 0.65, y: h * 0.69)
+            }
+        }
+        .containerRelativeFrame(.vertical) { height, _ in
+            height * (typeSize.isAccessibilitySize ? 0.28 : 0.5)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func dish(_ key: String, size: CGFloat, x: CGFloat, y: CGFloat) -> some View {
+        DishArt(key: key)
+            .frame(width: size, height: size)
+            .position(x: x, y: y)
+    }
+
+    /// The wordmark, what the app is for, and a score's tally strip.
+    private var intro: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Deconstructed")
+                .font(.display(.largeTitle))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .accessibilityAddTraits(.isHeader)
+            Text("Restaurant scores you can explain. Pick a rubric, score each part, and the total takes care of itself.")
+                .font(.body)
+                .foregroundStyle(Theme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+            if let version = StarterSystems.catalog.versions.first {
+                ScoreBar(version: version, scores: Self.sampleScores(version))
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private static func sampleScores(_ version: SystemVersion) -> [UUID: Int] {
+        DemoSeed.scoreMap(version, [4, 2, 1, 1])
     }
 
     /// A static example of the idea, drawn with the same components as real scores.
@@ -79,12 +134,13 @@ struct SignInView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("How a score is built").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSoft)
             if let version = StarterSystems.catalog.versions.first {
-                let scores = DemoSeed.scoreMap(version, [4, 2, 1, 1])
+                let scores = Self.sampleScores(version)
                 ScoreHeader(version: version, scores: scores, total: 8, systemName: "General", diameter: 88)
                 BreakdownList(version: version, scores: scores, showsDescriptions: false)
             }
         }
-        .card()
+        .padding(.top, 18)
+        .overlay(alignment: .top) { RowDivider(inset: 0) }
     }
 
     /// Why this is a demo. What matters before going in is beside the button instead.
@@ -118,18 +174,36 @@ struct SignInView: View {
     // MARK: Getting in
 
     /// Pinned, so the way in is on screen whatever the size of the phone or the text.
-    private var footer: some View {
+    private func footer(_ proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if model.isDemo, !typeSize.isAccessibilitySize { demoNotice }
             if let errorMessage {
                 ErrorBanner(message: errorMessage)
                     // Solid behind the banner's light wash, so the page doesn't show through it.
-                    .background(Theme.canvas, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                    .background(Ground.total.color, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             }
             if model.isDemo { demoButton } else { appleButton }
+            sampleLink(proxy).frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
+    }
+
+    /// Opens the worked example in the page and takes you to it.
+    private func sampleLink(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy) { showsSample.toggle() }
+        } label: {
+            Text("How a score is built")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.inkSoft)
+                .underline()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.squish)
+        .accessibilityValue(showsSample ? "Shown" : "Hidden")
     }
 
     private var appleButton: some View {
@@ -140,7 +214,8 @@ struct SignInView: View {
         } onCompletion: { result in
             handle(result)
         }
-        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        // White on the dark ground, as Apple asks for dark backgrounds.
+        .signInWithAppleButtonStyle(.white)
         .frame(height: 52)
         .clipShape(Capsule())
         .disabled(isWorking)

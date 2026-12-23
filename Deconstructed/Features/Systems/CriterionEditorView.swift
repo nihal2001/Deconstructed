@@ -5,6 +5,8 @@ struct CriterionEditorView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var criterion: Criterion
     var color: Color
+    /// The criterion's place in its system, so its marks keep their shape.
+    var slot: Int
     /// Unallocated points in the whole system, for guidance only.
     var pointsLeft: Int
     /// Set when another criterion has the same name.
@@ -36,15 +38,17 @@ struct CriterionEditorView: View {
                 SectionTitle("What each score means", detail: "People choose one of these when rating, so be specific.")
                 if criterion.needsLevelReview { reviewNotice }
                 levels
-                Button(nextTitle, action: onNext).buttonStyle(.secondary(tint: Theme.tint))
+                Button(nextTitle, action: onNext).buttonStyle(.primary)
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .scrollDismissesKeyboard(.interactively)
         .screenBackground()
         .navigationTitle(criterion.name.isBlank ? "Criterion" : criterion.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { keyboardBar }
+        .ground(.profile)
     }
 
     // MARK: Name and maximum
@@ -52,7 +56,7 @@ struct CriterionEditorView: View {
     private var basics: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Criterion name").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+                Text("Criterion name").font(.footnote.weight(.medium)).foregroundStyle(Theme.inkSoft).padding(.leading, 4)
                 TextField("e.g. Food, Service, Broth", text: $criterion.name)
                     .focused($focus, equals: .name)
                     .inputField()
@@ -64,7 +68,7 @@ struct CriterionEditorView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("What it covers").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+                Text("What it covers").font(.footnote.weight(.medium)).foregroundStyle(Theme.inkSoft).padding(.leading, 4)
                 TextField("A sentence on what to judge", text: $criterion.guidance, axis: .vertical)
                     .lineLimit(2...4)
                     .focused($focus, equals: .guidance)
@@ -73,7 +77,6 @@ struct CriterionEditorView: View {
             }
             maximum
         }
-        .card()
     }
 
     private var maximum: some View {
@@ -81,8 +84,9 @@ struct CriterionEditorView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Maximum points").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Maximum points").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
+                TallyRow(points: criterion.maxPoints, max: criterion.maxPoints, color: color, slot: slot)
                 Text(pointsLeft == 0 ? "All \(RankingRules.totalPoints) points are given out"
                      : pointsLeft > 0 ? "\(pointsLeft) left in this system"
                      : "\(-pointsLeft) over")
@@ -92,6 +96,9 @@ struct CriterionEditorView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             PointsControl(name: criterion.name, points: criterion.maxPoints, onChange: setMaximum)
         }
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) { RowDivider(inset: 0) }
+        .overlay(alignment: .bottom) { RowDivider(inset: 0) }
     }
 
     // MARK: Scores
@@ -107,24 +114,26 @@ struct CriterionEditorView: View {
             Button("I've reviewed these descriptions") {
                 withAnimation(.snappy) { criterion.needsLevelReview = false }
             }
-            .buttonStyle(.secondary(tint: Theme.warning))
+            .buttonStyle(SecondaryButtonStyle(tint: Theme.warning))
             .disabled(!missing.isEmpty)
             if !missing.isEmpty {
                 Text("Describe every score first.").font(.caption).foregroundStyle(Theme.inkSoft)
             }
         }
-        .padding(14)
-        .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        // Flat on the ground, held between warning-coloured rules rather than washed.
+        .padding(.vertical, 14)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.warning).frame(height: 2).accessibilityHidden(true) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.warning).frame(height: 2).accessibilityHidden(true) }
     }
 
     private var levels: some View {
         VStack(spacing: 0) {
+            RowDivider(inset: 0)
             ForEach(scores, id: \.self) { points in
-                if points != scores.first { RowDivider(inset: 62) }
                 levelRow(points)
+                RowDivider(inset: 0)
             }
         }
-        .card(padding: 0)
     }
 
     private func levelRow(_ points: Int) -> some View {
@@ -147,7 +156,7 @@ struct CriterionEditorView: View {
             }
             .foregroundStyle(Theme.ink)
         }
-        .padding(14)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         // The fields have no box, so the whole row stands in for one.

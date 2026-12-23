@@ -142,24 +142,29 @@ struct LogVisitView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
+            VStack(spacing: 2) {
+                topBar
                 if let errorMessage {
-                    ErrorBanner(message: errorMessage).padding(.horizontal, Theme.spacing)
+                    ErrorBanner(message: errorMessage).padding(.horizontal, Theme.margin)
                 }
-                StepProgressHeader(title: title(for: step), caption: caption(for: step), segments: segments,
-                                   current: stepIndex, total: runningTotal, go: { go(toIndex: $0) })
+                StepProgressHeader(segments: segments, current: stepIndex, go: { go(toIndex: $0) })
+                    .padding(.horizontal, 6)
                     .zIndex(1) // its tap targets reach a little over the slides
 
                 // A paged TabView snaps to whole slides. Each slide is laid out to fit the
-                // screen, so nothing scrolls vertically.
+                // screen, so nothing scrolls vertically. Each lies on its own sheet of paper:
+                // lilac for the visit and the notes, the criterion's colour while scoring it,
+                // aubergine for the total.
                 TabView(selection: $step) {
                     ForEach(steps, id: \.self) { step in
                         slide(step)
-                            .padding(.horizontal, Theme.spacing)
-                            .padding(.top, 6)
-                            // Room for the primary button's glow; scoring slides have no button.
-                            .padding(.bottom, isCriterion(step) ? 8 : 18)
-                            .frame(maxHeight: .infinity, alignment: .top)
+                            .padding(.horizontal, Theme.margin)
+                            .padding(.top, 8)
+                            .padding(.bottom, isCriterion(step) ? 8 : 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .background { slideBackground(step) }
+                            .environment(\.ground, ground(for: step))
+                            .environment(\.colorScheme, ground(for: step).isDark ? .dark : .light)
                             .tag(step)
                     }
                 }
@@ -170,10 +175,17 @@ struct LogVisitView: View {
             .disabled(isSaving)
             // The keyboard covers the lower part of a slide rather than squashing it.
             .ignoresSafeArea(.keyboard)
-            .screenBackground()
+            .background {
+                currentGround.color
+                    .ignoresSafeArea()
+                    .animation(.easeInOut(duration: 0.25), value: currentGround)
+                    .accessibilityHidden(true)
+            }
             .navigationTitle(existing == nil ? "Log a visit" : "Edit visit")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
+            // The sheet draws its own top row, so the close button and the place's name sit on
+            // the sheet's paper in its ink, light or dark.
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar { keyboardToolbar }
             // An amount is only stored once its field is left, so typing one counts too.
             .interactiveDismissDisabled(isSaving || isDirty || focus == .spend)
             .onAppear(perform: setDefaults)
@@ -229,12 +241,67 @@ struct LogVisitView: View {
                 Text("Your current rating stays as it is.\(isDirty ? " Anything else you've changed here is lost too." : "")")
             }
         }
+        // The open slide's paper, outside the stack so the header, the dialogs and the sheet's
+        // own background all follow it. Never glass.
+        .environment(\.ground, currentGround)
+        .environment(\.colorScheme, currentGround.isDark ? .dark : .light)
+        .presentationBackground(currentGround.color)
     }
 
     // MARK: Navigation
 
     private func isCriterion(_ step: Step) -> Bool {
         if case .criterion = step { true } else { false }
+    }
+
+    /// The paper a slide lies on.
+    private func ground(for step: Step) -> Ground {
+        switch step {
+        case .visit, .details: .place
+        case .criterion(let index): Theme.sheet(index)
+        case .summary: .total
+        }
+    }
+
+    private var currentGround: Ground { ground(for: step) }
+
+    /// The place's own dish, or nil when nothing fits its cuisine.
+    private var dishKey: String? { Dish.key(cuisine: place.cuisine, name: place.name ?? "") }
+
+    /// The slide's paper. A scoring sheet carries a quiet silhouette of the place's dish, one
+    /// shade off the paper, cut off by the bottom corner, behind everything.
+    private func slideBackground(_ step: Step) -> some View {
+        let ground = ground(for: step)
+        return ZStack(alignment: .bottomTrailing) {
+            ground.color
+            if isCriterion(step), let dishKey {
+                DishArt(key: dishKey, tint: ground.tone)
+                    .frame(width: 260, height: 260)
+                    .offset(x: 96, y: 84)
+            }
+        }
+        .clipped()
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// A slide's name, big, over its caption.
+    private func slideHeading(_ step: Step) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title(for: step))
+                .font(.display(.title))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Text(caption(for: step))
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkSoft)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func title(for step: Step) -> String {
@@ -271,18 +338,18 @@ struct LogVisitView: View {
         steps.enumerated().map { index, step in
             switch step {
             case .visit:
-                return StepSegment(id: index, spoken: "Visit", word: "Visit", symbol: "calendar")
+                return StepSegment(id: index, spoken: "Visit", symbol: "calendar")
             case .criterion(let c):
                 let criterion = criteria[c]
                 let score = scores[criterion.id]
                 return StepSegment(
                     id: index,
                     spoken: "\(criterion.name), " + (score.map { "\($0) of \(criterion.maxPoints)" } ?? "not scored"),
-                    color: Theme.criterionColor(c), points: score)
+                    word: criterion.name, isCriterion: true, points: score)
             case .details:
-                return StepSegment(id: index, spoken: "Notes and photos", word: "Notes", symbol: "square.and.pencil")
+                return StepSegment(id: index, spoken: "Notes and photos", symbol: "square.and.pencil")
             case .summary:
-                return StepSegment(id: index, spoken: "Review", word: "Review", symbol: "checkmark")
+                return StepSegment(id: index, spoken: "Review", symbol: "checkmark")
             }
         }
     }
@@ -334,6 +401,7 @@ struct LogVisitView: View {
 
     private var visitSlide: some View {
         VStack(spacing: 12) {
+            slideHeading(.visit)
             switch mode {
             case .keeping(let revision):
                 ViewThatFits(in: .vertical) {
@@ -379,8 +447,10 @@ struct LogVisitView: View {
     }
 
     /// The summary is the first thing to go on a small phone: the "More…" sheet shows it too.
+    /// Everything lies on the paper, the date ruled off from the system.
     private func visitSetup(showsSummary: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            RowDivider(inset: 0)
             dateRow
             RowDivider(inset: 0)
             HStack(spacing: 8) {
@@ -399,7 +469,6 @@ struct LogVisitView: View {
                     .font(.subheadline).foregroundStyle(Theme.inkSoft)
             }
         }
-        .card(padding: 14)
     }
 
     /// The likeliest systems, to switch between and compare without leaving the slide. The
@@ -429,8 +498,10 @@ struct LogVisitView: View {
     }
 
     private func keepingSetup(_ revision: RatingRevision, showsBreakdown: Bool) -> some View {
-        VStack(spacing: 12) {
-            dateRow.card(padding: 10)
+        VStack(alignment: .leading, spacing: 10) {
+            RowDivider(inset: 0)
+            dateRow
+            RowDivider(inset: 0)
             currentRating(revision, showsBreakdown: showsBreakdown)
         }
     }
@@ -455,7 +526,6 @@ struct LogVisitView: View {
                     .accessibilityLabel("Re-rate with another system or a newer version")
             }
         }
-        .card()
     }
 
     // MARK: Criteria
@@ -467,7 +537,7 @@ struct LogVisitView: View {
             let criterion = criteria[index]
             CriterionScorePicker(
                 criterion: criterion,
-                color: Theme.criterionColor(index),
+                caption: caption(for: .criterion(index)),
                 selection: Binding(
                     get: { scores[criterion.id] },
                     set: { scores[criterion.id] = $0 }),
@@ -478,6 +548,13 @@ struct LogVisitView: View {
     // MARK: Notes and photos
 
     private var detailsSlide: some View {
+        VStack(spacing: 10) {
+            slideHeading(.details)
+            detailsBody
+        }
+    }
+
+    private var detailsBody: some View {
         GeometryReader { proxy in
             // Swapping layouts with ViewThatFits would drop the keyboard mid-word, so one
             // layout shrinks instead: for a small phone, or for larger text on a tall one.
@@ -516,7 +593,7 @@ struct LogVisitView: View {
                 }
             }
         }
-        .card(padding: isShort ? 12 : Theme.spacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func labelled(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -542,7 +619,7 @@ struct LogVisitView: View {
                 Button(action: addDish) {
                     Image(systemName: "plus.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(Theme.tint)
+                        .foregroundStyle(Theme.ink)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -612,22 +689,18 @@ struct LogVisitView: View {
         photosPicker {
             Label("Add photos", systemImage: "camera")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.tint)
+                .foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: height)
                 .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
         }
     }
 
-    private func photosRow(size: CGFloat) -> some View {
+    /// The photos in one line that scrolls sideways. The add tile leads on the notes slide and
+    /// follows the photos on the summary, where the photos are the point.
+    private func photosRow(size: CGFloat, addsLast: Bool = false) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                photosPicker {
-                    Image(systemName: "camera")
-                        .font(.headline)
-                        .foregroundStyle(photoCount < Self.photoLimit ? Theme.tint : Theme.inkSoft)
-                        .frame(width: size, height: size)
-                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
-                }
+                if !addsLast { addPhotoTile(size: size, symbol: "camera") }
 
                 ForEach(keptPhotos) { photo in
                     removable { PhotoThumbnail(photo: photo, size: size) } remove: { removedPhotoIDs.insert(photo.id) }
@@ -642,9 +715,22 @@ struct LogVisitView: View {
                         }
                     } remove: { newPhotos.remove(at: index) }
                 }
+
+                if addsLast, photoCount < Self.photoLimit { addPhotoTile(size: size, symbol: "plus") }
             }
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .accessibilityLabel("Your photos")
+    }
+
+    private func addPhotoTile(size: CGFloat, symbol: String) -> some View {
+        photosPicker {
+            Image(systemName: symbol)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(photoCount < Self.photoLimit ? Theme.ink : Theme.inkSoft)
+                .frame(width: size, height: size)
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        }
     }
 
     private func removable(@ViewBuilder _ content: () -> some View, remove: @escaping () -> Void) -> some View {
@@ -653,7 +739,7 @@ struct LogVisitView: View {
                 Image(systemName: "xmark.circle.fill")
                     .font(.body)
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.6))
+                    .foregroundStyle(Theme.pale, Theme.night.opacity(0.7))
                     .padding(2)
                     .frame(width: 32, height: 32, alignment: .topTrailing)
                     .contentShape(Rectangle())
@@ -668,6 +754,8 @@ struct LogVisitView: View {
     private var summarySlide: some View {
         VStack(spacing: 10) {
             ViewThatFits(in: .vertical) {
+                // The photos themselves first, when there are any; then only their count.
+                if photoCount > 0 { review(.roomy, showsPhotos: true) }
                 review(.roomy)
                 review(.compact)
                 review(.columns)
@@ -678,11 +766,23 @@ struct LogVisitView: View {
         }
     }
 
-    private func review(_ density: VisitReviewCard.Density) -> some View {
-        VStack(spacing: density == .roomy ? 12 : 8) {
+    private func review(_ density: VisitReviewCard.Density, showsPhotos: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: density == .roomy ? 12 : 8) {
+            summaryLine
             reviewCard(density)
+            if showsPhotos { photosRow(size: 84, addsLast: true) }
             AudienceMenu(visibility: $details.visibility, isCompact: density != .roomy)
         }
+    }
+
+    /// "Check and submit · Tap a row to change it": small, since the total is the headline.
+    private var summaryLine: some View {
+        Text("\(Text(title(for: .summary)).font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink)) · \(caption(for: .summary))")
+            .font(.subheadline)
+            .foregroundStyle(Theme.inkSoft)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func reviewCard(_ density: VisitReviewCard.Density) -> some View {
@@ -696,7 +796,7 @@ struct LogVisitView: View {
             systemName: version.map { model.systemName($0.systemID) } ?? "",
             isCustom: !(system?.isStandard ?? true),
             showsVersion: version.map { $0.number > 1 || system?.currentVersionID != $0.id } ?? false,
-            keptRating: kept, attachments: attachments, visitedOn: details.visitedOn, density: density,
+            keptRating: kept, attachments: attachments, visitedOn: details.visitedOn, dishKey: dishKey, density: density,
             editCriterion: kept == nil ? { fix(.criterion($0)) } : nil,
             editNotes: { fix(.details) }, editVisit: { fix(.visit) })
     }
@@ -716,11 +816,20 @@ struct LogVisitView: View {
     private var summaryActions: some View {
         HStack(spacing: 10) {
             if canSaveDraft {
-                Button("Save draft", action: saveDraft)
-                    .buttonStyle(.secondary)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .disabled(isBusy)
-                    .accessibilityHint("Saves this visit without ranking it")
+                // A quiet word beside the pill, so the one main action stands alone.
+                Button(action: saveDraft) {
+                    Text("Save draft")
+                        .font(.headline)
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 54)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.squish)
+                .fixedSize(horizontal: true, vertical: false)
+                .opacity(isBusy ? 0.5 : 1)
+                .disabled(isBusy)
+                .accessibilityHint("Saves this visit without ranking it")
             }
             summaryPrimary
                 .buttonStyle(.primary)
@@ -748,31 +857,56 @@ struct LogVisitView: View {
         isSaving ? "Saving…" : loadingPhotos > 0 ? "Adding photos…" : nil
     }
 
-    // MARK: Toolbar
+    // MARK: Top row
+
+    /// The place's name, the running total, the visit's menu and the close button, drawn on the
+    /// sheet's paper rather than in a system bar so they take its ink on dark sheets too.
+    private var topBar: some View {
+        HStack(spacing: 0) {
+            placeTitle.padding(.leading, Theme.margin)
+            Spacer(minLength: 8)
+            if let runningTotal { RunningTotalLabel(total: runningTotal).padding(.trailing, 6) }
+            if let existing { moreMenu(existing) }
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.squish)
+            .disabled(isSaving)
+            .accessibilityLabel("Close")
+        }
+        .padding(.trailing, 8)
+        .padding(.top, 8)
+        .frame(minHeight: 44)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private func moreMenu(_ existing: Visit) -> some View {
+        Menu {
+            if canSaveDraft {
+                Button("Save draft", systemImage: "tray.and.arrow.down", action: saveDraft)
+                    .disabled(isBusy)
+            }
+            if existing.isCompleted, existing.draftRevision != nil {
+                Button("Discard draft re-rating") { confirmDiscardDraft = true }
+            }
+            Button("Delete visit", systemImage: "trash", role: .destructive) { confirmDelete = true }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.headline)
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(isSaving)
+        .accessibilityLabel("More")
+    }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button(action: close) { Label("Close", systemImage: "xmark") }.disabled(isSaving)
-        }
-        ToolbarItem(placement: .principal) { placeTitle }
-        if let existing {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if canSaveDraft {
-                        Button("Save draft", systemImage: "tray.and.arrow.down", action: saveDraft)
-                            .disabled(isBusy)
-                    }
-                    if existing.isCompleted, existing.draftRevision != nil {
-                        Button("Discard draft re-rating") { confirmDiscardDraft = true }
-                    }
-                    Button("Delete visit", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                } label: {
-                    Label("More", systemImage: "ellipsis.circle")
-                }
-                .disabled(isSaving)
-            }
-        }
+    private var keyboardToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .keyboard) {
             Spacer()
             Button("Done") { focus = nil }
@@ -782,7 +916,7 @@ struct LogVisitView: View {
     /// The place, so no slide has to repeat it. VoiceOver also hears what the sheet is for.
     private var placeTitle: some View {
         HStack(spacing: 6) {
-            Text(place.name ?? "Restaurant").font(.display(.headline)).foregroundStyle(Theme.ink).lineLimit(1)
+            Text(place.name ?? "Restaurant").font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(1)
             if place.isDemo { DemoBadge() }
         }
         .accessibilityElement(children: .ignore)

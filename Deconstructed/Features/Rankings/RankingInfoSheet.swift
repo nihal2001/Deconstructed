@@ -11,7 +11,7 @@ struct RankingInfoSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
                     rule("Which visit counts",
                          "Each restaurant is ranked by your most recent completed visit\(isAllSystems ? "" : " scored with this system and version"). Earlier visits stay in its history.")
                     rule("Ties",
@@ -26,7 +26,8 @@ struct RankingInfoSheet: View {
                     }
                     rule("Drafts", "Unfinished ratings aren't ranked until you submit them.")
                 }
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, 8)
             }
             .partialSheetBackground()
             .navigationTitle("How this list works")
@@ -36,15 +37,21 @@ struct RankingInfoSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // On the Rankings blue, never on glass.
+        .ground(.rank)
     }
 
+    /// One rule, flat on the ground, with a thin rule under it.
     private func rule(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                .font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(text).font(.footnote).foregroundStyle(Theme.inkSoft)
+            Text(text).font(.subheadline).foregroundStyle(Theme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .card()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 14)
+        .overlay(alignment: .bottom) { RowDivider(inset: 0) }
     }
 }

@@ -1,31 +1,33 @@
 import GoogleMaps
 import MapKit
+import SwiftUI
 import UIKit
 
-/// The look of the Map tab: a light, warm basemap that keeps land, water, parks, roads and place
-/// names, and drops everything else (businesses, landmarks, transit, road shields, indoor maps),
-/// so the only places on the map are the app's own pins.
+/// The look of the Map tab: cut paper. Cream streets run between soft blocks in a shade or two
+/// darker, water is the blue of Rankings and parks the mint of Friends. Land, water, parks,
+/// roads and place names stay; everything else goes (businesses, landmarks, transit, road
+/// shields, indoor maps), so the only places on the map are the app's own pins.
 ///
-/// Every colour is a palette ink laid over the stock at a given strength and flattened to a
-/// single value, because map styles take opaque colours.
+/// Map styles take opaque colours, so tints are flattened to single values.
 enum MapStyle {
     // MARK: Palette, as the map uses it
 
-    private static let paper: UInt32 = 0xF7F9FB
+    /// The map's own ground: cream paper.
+    private static let paper: UInt32 = Ground.map.hex
 
-    static let land = mix(Theme.steelBottomHex, 0.55, over: paper)
-    static let buildings = mix(Theme.steelBottomHex, 0.9, over: paper)
-    static let water = mix(Theme.cobaltHex, 0.22, over: paper)
-    static let parks = mix(Theme.aquaHex, 0.22, over: paper)
-    static let localRoads = hex(0xFFFFFF) // a shade lighter than the land
-    static let arterialRoads = mix(Theme.coralHex, 0.16, over: 0xFFFFFF)
-    static let highways = mix(Theme.violetHex, 0.25, over: 0xFFFFFF)
+    static let land = mix(0xF2C48E, 0.38, over: paper)
+    static let buildings = mix(0xF2C48E, 0.6, over: paper)
+    static let water = hex(Ground.rank.hex)
+    static let parks = hex(Ground.friends.hex)
+    static let localRoads = hex(Theme.paleHex) // the cream lanes between the blocks
+    static let arterialRoads = mix(0xFFFFFF, 0.45, over: Theme.paleHex)
+    static let highways = mix(Theme.amberHex, 0.22, over: Theme.paleHex)
     static let borders = mix(Theme.inkHex, 0.25, over: paper)
     static let cityLabels = hex(Theme.inkHex)
     static let areaLabels = mix(Theme.inkHex, 0.62, over: paper)
-    static let roadLabels = mix(Theme.inkHex, 0.55, over: paper)
+    static let roadLabels = mix(Theme.inkHex, 0.5, over: paper)
     static let waterLabels = mix(Theme.cobaltHex, 0.7, over: Theme.inkHex)
-    static let halo = hex(0xFFFFFF)
+    static let halo = hex(Theme.paleHex)
 
     // MARK: Google (live)
 
@@ -46,7 +48,7 @@ enum MapStyle {
             rule("water", element: "labels.text.fill", ["color": waterLabels]),
             rule("landscape.man_made", element: "geometry", ["color": buildings]),
 
-            // Streets are light lanes; bigger roads tinted coral and violet. Names are soft and never shielded.
+            // Streets are cream lanes; highways a touch of amber. Names are soft and never shielded.
             rule("road", element: "geometry.stroke", ["visibility": "off"]),
             rule("road.local", element: "geometry.fill", ["color": localRoads]),
             rule("road.arterial", element: "geometry.fill", ["color": arterialRoads]),
@@ -65,7 +67,7 @@ enum MapStyle {
 
     static func apply(to map: GMSMapView) {
         map.mapStyle = google
-        map.backgroundColor = UIColor(hex: Theme.stockHex) // no grey flash before tiles load
+        map.backgroundColor = UIColor(hex: Ground.map.hex) // no grey flash before tiles load
         map.overrideUserInterfaceStyle = .light // dark Google logo on the light map
         map.isIndoorEnabled = false
         map.settings.indoorPicker = false
@@ -74,7 +76,7 @@ enum MapStyle {
     // MARK: Apple (demo)
 
     /// MapKit can't be recoloured, so the demo uses Apple's light map without points of
-    /// interest, with a stock-coloured wash laid between the roads and the labels to warm it.
+    /// interest, with a cream wash laid between the roads and the labels to warm it to paper.
     static func apply(to map: MKMapView) {
         let configuration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
         configuration.pointOfInterestFilter = .excludingAll // keep real businesses out of a fictional demo
@@ -91,13 +93,13 @@ enum MapStyle {
 
         static func renderer(for wash: Wash) -> MKOverlayRenderer {
             let renderer = Renderer(overlay: wash)
-            renderer.alpha = 0.3
+            renderer.alpha = 0.42
             return renderer
         }
 
         private final class Renderer: MKOverlayRenderer {
             override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
-                context.setFillColor(UIColor(hex: Theme.stockHex).cgColor)
+                context.setFillColor(UIColor(hex: 0xF7D9B0).cgColor)
                 context.fill(rect(for: mapRect))
             }
         }
@@ -105,35 +107,120 @@ enum MapStyle {
 
     // MARK: Pins
 
-    /// A round badge with the pin's symbol. Normally the pin's colour ringed in white; when
-    /// selected it is larger and inverted (white, ringed and marked in the pin's colour), so the
-    /// tapped pin stands out among pins of the same kind.
+    /// The visible disc of a pin, by kind. A scored place is a dark aubergine disc with its total
+    /// in pale; a place you haven't scored is a small pale disc ringed in ink.
+    static func discDiameter(for pin: MapPin) -> CGFloat {
+        switch pin.kind {
+        case .visited: 30
+        case .wantToTry: 24
+        case .result: 20
+        }
+    }
+
+    /// The badge's square: room for a fair tap and the paper drop, and when selected for the
+    /// pen ring too. The disc stays centred, so the centre anchor holds either way.
+    static func badgeSize(for pin: MapPin, selected: Bool) -> CGFloat {
+        let diameter = discDiameter(for: pin)
+        return selected ? diameter * 2.3 + 8 : max(diameter + 12, 40)
+    }
+
+    /// A pin as cut paper. Visited: a dark disc with the score (or a check while it has none).
+    /// Want to try: a pale disc with a small bookmark. A search result: a plain pale disc. Each
+    /// casts a flat paper drop. The selected pin is circled by the pen ring.
     static func badge(for pin: MapPin, selected: Bool) -> UIImage {
-        let diameter: CGFloat = selected ? 44 : 32
-        let ring: CGFloat = selected ? 3 : 2
-        let margin: CGFloat = 4 // room for the shadow
-        let size = CGSize(width: diameter + margin * 2, height: diameter + margin * 2)
-        return UIGraphicsImageRenderer(size: size).image { context in
-            let circle = CGRect(x: margin, y: margin, width: diameter, height: diameter)
-            let white = UIColor.white
-            let (ringColor, fill, glyph) = selected ? (pin.color, white, pin.color) : (white, pin.color, white)
+        let diameter = discDiameter(for: pin)
+        let side = badgeSize(for: pin, selected: selected)
+        let night = UIColor(hex: Theme.inkHex), pale = UIColor(hex: Theme.paleHex)
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let cg = context.cgContext
+            let circle = CGRect(x: (side - diameter) / 2, y: (side - diameter) / 2, width: diameter, height: diameter)
 
-            // A soft glow in the pin's own colour.
-            context.cgContext.setShadow(offset: CGSize(width: 0, height: 2), blur: selected ? 8 : 5,
-                                        color: pin.color.withAlphaComponent(0.5).cgColor)
-            ringColor.setFill()
-            UIBezierPath(ovalIn: circle).fill()
-            context.cgContext.setShadow(offset: .zero, blur: 0, color: nil)
+            // The ring's loop spans about two thirds of its box, so the box runs well past the disc.
+            if selected { drawPenRing(in: circle.insetBy(dx: -diameter * 0.65, dy: -diameter * 0.65), context: cg) }
 
-            fill.setFill()
-            UIBezierPath(ovalIn: circle.insetBy(dx: ring, dy: ring)).fill()
+            // The paper drop: the same disc in faint ink, a little lower.
+            night.withAlphaComponent(0.18).setFill()
+            UIBezierPath(ovalIn: circle.offsetBy(dx: 0, dy: 2)).fill()
 
-            let weight = UIImage.SymbolConfiguration(pointSize: diameter * 0.38, weight: .bold)
-            if let symbol = UIImage(systemName: pin.symbol, withConfiguration: weight)?
-                .withTintColor(glyph, renderingMode: .alwaysOriginal) {
-                symbol.draw(at: CGPoint(x: circle.midX - symbol.size.width / 2, y: circle.midY - symbol.size.height / 2))
+            switch pin.kind {
+            case .visited:
+                night.setFill()
+                UIBezierPath(ovalIn: circle).fill()
+                if let score = pin.score {
+                    drawText("\(score)", in: circle, size: diameter * 0.5, color: pale)
+                } else {
+                    drawSymbol("checkmark", in: circle, size: diameter * 0.36, color: pale)
+                }
+            case .wantToTry, .result:
+                pale.setFill()
+                UIBezierPath(ovalIn: circle).fill()
+                night.setStroke()
+                let edge = UIBezierPath(ovalIn: circle.insetBy(dx: 0.9, dy: 0.9))
+                edge.lineWidth = 1.8
+                edge.stroke()
+                if pin.kind == .wantToTry {
+                    drawSymbol("bookmark.fill", in: circle, size: diameter * 0.36, color: night)
+                }
             }
         }
+    }
+
+    /// Several restaurants too close to tell apart: a little stack of pale paper discs with the
+    /// count in ink, so it never reads as a score.
+    static func clusterBadge(count: Int) -> UIImage {
+        let diameter: CGFloat = 34
+        let side: CGFloat = diameter + 12
+        let night = UIColor(hex: Theme.inkHex), pale = UIColor(hex: Theme.paleHex)
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            let front = CGRect(x: 4, y: 6, width: diameter, height: diameter)
+            let back = front.offsetBy(dx: 5, dy: -4)
+            for (index, disc) in [back, front].enumerated() {
+                night.withAlphaComponent(0.18).setFill()
+                UIBezierPath(ovalIn: disc.offsetBy(dx: 0, dy: 2)).fill()
+                pale.setFill()
+                UIBezierPath(ovalIn: disc).fill()
+                night.withAlphaComponent(index == 0 ? 0.55 : 1).setStroke()
+                let edge = UIBezierPath(ovalIn: disc.insetBy(dx: 1, dy: 1))
+                edge.lineWidth = 2
+                edge.stroke()
+            }
+            drawText("\(count)", in: front, size: 15, color: night)
+        }
+    }
+
+    /// The pen ring from the art kit, fitted square into `rect`: a pale wash under one ink loop.
+    private static func drawPenRing(in rect: CGRect, context: CGContext) {
+        let box = ArtKit.ringStroke.box
+        guard box.width > 0, box.height > 0 else { return }
+        let scale = min(rect.width / box.width, rect.height / box.height)
+        let transform = CGAffineTransform(translationX: rect.midX - box.midX * scale, y: rect.midY - box.midY * scale)
+            .scaledBy(x: scale, y: scale)
+        let pale = UIColor(hex: Theme.paleHex), ink = UIColor(hex: Theme.inkHex)
+        for shape in ArtKit.ringStains.shapes {
+            context.addPath(shape.path.applying(transform).cgPath)
+            context.setFillColor(pale.withAlphaComponent(shape.opacity).cgColor)
+            context.fillPath()
+        }
+        for shape in ArtKit.ringStroke.shapes {
+            context.addPath(shape.path.applying(transform).cgPath)
+            context.setFillColor(ink.withAlphaComponent(shape.opacity).cgColor)
+            context.fillPath()
+        }
+    }
+
+    /// A number in Bricolage at a fixed size, centred in `rect`. Pins don't grow with Dynamic Type.
+    private static func drawText(_ text: String, in rect: CGRect, size: CGFloat, color: UIColor) {
+        let font = Bricolage.uiFont(size: size, weight: 800, relativeTo: .body).withSize(size)
+        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+        let bounds = string.size()
+        string.draw(at: CGPoint(x: rect.midX - bounds.width / 2, y: rect.midY - bounds.height / 2))
+    }
+
+    private static func drawSymbol(_ name: String, in rect: CGRect, size: CGFloat, color: UIColor) {
+        let weight = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
+        guard let symbol = UIImage(systemName: name, withConfiguration: weight)?
+            .withTintColor(color, renderingMode: .alwaysOriginal) else { return }
+        symbol.draw(at: CGPoint(x: rect.midX - symbol.size.width / 2, y: rect.midY - symbol.size.height / 2))
     }
 
     // MARK: Helpers

@@ -32,10 +32,11 @@ struct DiscoverLanding: View {
 
     // MARK: Where, then search
 
+    /// Lies flat on the ground: a heading, the area as a sunk well, and the one dark pill.
     private var keyPanel: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Find somewhere to eat")
-                .font(.display(.title2))
+                .font(.display(.title2, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
             areaWell
@@ -47,11 +48,11 @@ struct DiscoverLanding: View {
                     .buttonStyle(.primary)
             }
         }
-        .hero()
+        .padding(.top, 4)
     }
 
     private var areaWell: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+        let shape = Capsule()
         let name = location.searchOrigin != nil || location.isFindingLocation ? location.originLabel : "Choose an area"
         return Button(action: onChooseArea) {
             HStack(spacing: 10) {
@@ -62,12 +63,10 @@ struct DiscoverLanding: View {
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minHeight: 48)
-            // Darker than the panel, not lighter: white text loses its contrast on a pale well.
-            .background(Theme.shadowInk.opacity(0.2), in: shape)
-            .overlay { shape.strokeBorder(Theme.rule, lineWidth: Theme.ruleWidth) }
+            .background(Theme.fill, in: shape)
             .contentShape(shape)
         }
         .buttonStyle(.squish)
@@ -82,17 +81,23 @@ struct DiscoverLanding: View {
         return VStack(alignment: .leading, spacing: 10) {
             SectionTitle("Finish your rating", detail: "Not ranked until submitted",
                          actionTitle: count > 1 ? "See all \(count)" : nil) { model.openRoot(of: .rankings) }
-            Button {
-                if let place = model.place(for: visit.restaurantID) { onResume(visit, place) }
-            } label: {
-                SavedRestaurantRow(restaurantID: visit.restaurantID, detail: "Visited \(visit.visitedOn.visitFormatted)",
-                                   isCard: true, trailing: AnyView(Tag(text: "Draft", symbol: "pencil", tone: .warning)))
+            // A plain row under a thin rule, like the rows below it.
+            VStack(alignment: .leading, spacing: 0) {
+                RowDivider(inset: 0)
+                Button {
+                    if let place = model.place(for: visit.restaurantID) { onResume(visit, place) }
+                } label: {
+                    SavedRestaurantRow(restaurantID: visit.restaurantID, detail: "Visited \(visit.visitedOn.visitFormatted)",
+                                       trailing: AnyView(Tag(text: "Draft", symbol: "pencil", tone: .warning)))
+                        .padding(.horizontal, -14) // the row's own inset, so its text lines up with the heading
+                }
+                .buttonStyle(.plain)
+                // The form needs the restaurant, which the row is loading until its name appears.
+                .disabled(model.place(for: visit.restaurantID)?.name == nil)
+                .accessibilityHint("Carries on with this rating")
             }
-            .buttonStyle(.plain)
-            // The form needs the restaurant, which the row is loading until its name appears.
-            .disabled(model.place(for: visit.restaurantID)?.name == nil)
-            .accessibilityHint("Carries on with this rating")
         }
+        .padding(.top, 8)
     }
 
     /// The newest saved places still to be visited. Three, because each uncached name is a lookup.
@@ -112,13 +117,19 @@ struct DiscoverLanding: View {
             SectionTitle("Want to try", detail: rows.isEmpty ? "You've visited every place you saved" : nil,
                          actionTitle: total > rows.count ? "See all \(total)" : nil, action: onSeeAllSaved)
             if !rows.isEmpty {
-                RowPanel(rows) { ref in
-                    NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
-                        SavedRestaurantRow(restaurantID: ref.id)
+                // Plain rows on the ground, split by thin rules.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { ref in
+                        RowDivider(inset: 0)
+                        NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
+                            SavedRestaurantRow(restaurantID: ref.id)
+                                .padding(.horizontal, -14)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
+        .padding(.top, 8)
     }
 }

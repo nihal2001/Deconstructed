@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The provider's listing as rows: address, hours, phone, website and price. A row that opens
-/// something carries an outward arrow.
+/// The provider's listing as plain rows on the ground, split by rules: address, hours, phone,
+/// website and price. A row that opens something carries an outward arrow.
 struct RestaurantListingSection: View {
     @Environment(AppModel.self) private var model
     var place: Place
@@ -14,17 +14,17 @@ struct RestaurantListingSection: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle("About this place")
             VStack(alignment: .leading, spacing: 0) {
+                RowDivider(inset: 0)
                 address
                 if place.level < .extended {
                     loadRow
-                    RowDivider()
+                    RowDivider(inset: 0)
                 } else {
                     details
                 }
                 ProviderAttribution(isDemo: place.isDemo, thirdParty: place.thirdPartyAttribution)
-                    .padding(14)
+                    .padding(.vertical, 14)
             }
-            .card(padding: 0)
         }
     }
 
@@ -46,7 +46,7 @@ struct RestaurantListingSection: View {
             } else {
                 ListingRow(symbol: "mappin", text: address)
             }
-            RowDivider()
+            RowDivider(inset: 0)
         }
     }
 
@@ -73,7 +73,7 @@ struct RestaurantListingSection: View {
                         .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(Theme.tint)
+            .foregroundStyle(Theme.ink)
             .listingRowPadding()
         }
         .buttonStyle(.plain)
@@ -110,11 +110,11 @@ struct RestaurantListingSection: View {
             } else {
                 hours
             }
-            RowDivider()
+            RowDivider(inset: 0)
         }
         if let phone = place.phone {
             phoneRow(phone)
-            RowDivider()
+            RowDivider(inset: 0)
         }
         if let website = place.website {
             Link(destination: website) {
@@ -122,17 +122,17 @@ struct RestaurantListingSection: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Website: \(website.host() ?? "open")")
-            RowDivider()
+            RowDivider(inset: 0)
         }
         if let price = place.priceSymbols {
             ListingRow(symbol: "banknote", text: price)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(place.priceAccessibilityLabel ?? price)
-            RowDivider()
+            RowDivider(inset: 0)
         }
         if place.openingHours.isEmpty, place.phone == nil, place.website == nil, place.priceSymbols == nil {
             ListingRow(symbol: "clock", text: "No hours or contact details listed.")
-            RowDivider()
+            RowDivider(inset: 0)
         }
     }
 
@@ -155,7 +155,6 @@ struct RestaurantListingSection: View {
             .frame(minHeight: 44)
         }
         .tint(Theme.inkSoft)
-        .padding(.horizontal, 14)
     }
 
     @ViewBuilder
@@ -190,12 +189,13 @@ private struct ListingRow: View {
             Image(systemName: symbol).foregroundStyle(Theme.inkSoft).frame(width: 22).accessibilityHidden(true)
             Text(text)
                 .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let trailingSymbol {
                 Image(systemName: trailingSymbol)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.tint)
+                    .foregroundStyle(Theme.ink)
                     .accessibilityHidden(true)
             }
         }
@@ -205,11 +205,11 @@ private struct ListingRow: View {
 }
 
 private extension View {
-    /// At least 44pt high, and tappable across the whole width.
+    /// At least 44pt high, and tappable across the whole width. Rows lie on the ground, so they
+    /// line up with the page's margin.
     func listingRowPadding() -> some View {
         frame(minHeight: 24)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
     }
 }

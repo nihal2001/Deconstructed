@@ -25,12 +25,11 @@ struct DisclosureRow: View {
             withAnimation(reduceMotion ? nil : Motion.pop) { isOpen.toggle() }
         } label: {
             HStack(spacing: 10) {
-                Text(title).font(.display(.headline)).foregroundStyle(Theme.ink)
+                Text(title).font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
                 Spacer(minLength: 8)
                 Text(detail).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.inkSoft)
                 DisclosureChevron(isOpen: isOpen)
             }
-            .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
@@ -48,7 +47,7 @@ struct MissingDescriptionLabel: View {
     }
 }
 
-/// The number a score level is for, on a small rounded tile.
+/// The number a score level is for, on a small paper disc.
 struct PointsTile: View {
     var points: Int
     var size: CGFloat
@@ -57,10 +56,10 @@ struct PointsTile: View {
 
     var body: some View {
         Text("\(points)")
-            .font(.system(.subheadline, design: .rounded, weight: .bold).monospacedDigit())
+            .font(.display(.subheadline, weight: .heavy).monospacedDigit())
             .foregroundStyle(textColor)
             .frame(minWidth: size, minHeight: size)
-            .background(fill, in: RoundedRectangle(cornerRadius: Theme.badgeRadius, style: .continuous))
+            .background(fill, in: Circle())
             .accessibilityLabel("\(points) point\(points == 1 ? "" : "s")")
     }
 }
@@ -80,19 +79,20 @@ struct CriterionMeanings: View {
         VStack(alignment: .leading, spacing: 12) {
             if criteria.isEmpty {
                 SectionTitle("What each score means")
-                Text("No criteria yet.").font(.subheadline).foregroundStyle(Theme.inkSoft).card()
+                Text("No criteria yet.").font(.subheadline).foregroundStyle(Theme.inkSoft)
             } else {
                 SectionTitle("What each score means", actionTitle: allOpen ? "Hide all" : "Show all", action: toggleAll)
+                // Flat rows on the ground, split by rules.
                 VStack(spacing: 0) {
+                    RowDivider(inset: 0)
                     ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
-                        if index > 0 { RowDivider(inset: 36) }
-                        CriterionMeaningRow(criterion: criterion, color: Theme.criterionColor(index),
+                        CriterionMeaningRow(criterion: criterion, color: Theme.criterionColor(index), slot: index,
                                             isOpen: openCriteria.contains(criterion.id)) {
                             toggle(criterion.id)
                         }
+                        RowDivider(inset: 0)
                     }
                 }
-                .card(padding: 0)
             }
         }
     }
@@ -114,6 +114,8 @@ private struct CriterionMeaningRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var criterion: Criterion
     var color: Color
+    /// The criterion's place in its system, so its marks keep their shape.
+    var slot: Int
     var isOpen: Bool
     var onToggle: () -> Void
 
@@ -130,11 +132,12 @@ private struct CriterionMeaningRow: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Circle().fill(color).frame(width: 10, height: 10).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(criterion.name.isBlank ? "Unnamed criterion" : criterion.name)
-                    .font(.display(.headline))
+                    .font(.display(.title3, weight: .bold))
                     .foregroundStyle(criterion.name.isBlank ? Theme.inkSoft : Theme.ink)
+                // Its share of the ten points, in its own colour.
+                TallyRow(points: criterion.maxPoints, max: criterion.maxPoints, color: color, slot: slot)
                 if dynamicTypeSize.isAccessibilitySize { points }
                 if !criterion.guidance.isBlank {
                     Text(criterion.guidance)
@@ -148,7 +151,7 @@ private struct CriterionMeaningRow: View {
             if !dynamicTypeSize.isAccessibilitySize { points.fixedSize() }
             DisclosureChevron(isOpen: isOpen)
         }
-        .padding(16)
+        .padding(.vertical, 14)
         .frame(minHeight: 56)
         .contentShape(Rectangle())
     }
@@ -163,7 +166,7 @@ private struct CriterionMeaningRow: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(criterion.levels.sorted { $0.points > $1.points }) { level in
                 HStack(alignment: .top, spacing: 10) {
-                    PointsTile(points: level.points, size: 26, fill: Theme.fill, textColor: Theme.ink)
+                    PointsTile(points: level.points, size: 30, fill: Theme.fill, textColor: Theme.ink)
                     VStack(alignment: .leading, spacing: 1) {
                         if !level.label.isBlank {
                             Text(level.label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
@@ -180,9 +183,7 @@ private struct CriterionMeaningRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 36)
-        .padding(.trailing, 16)
-        .padding(.bottom, 14)
+        .padding(.bottom, 16)
     }
 }
 
@@ -196,14 +197,14 @@ struct PointsControl: View {
     var onChange: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            button("minus.circle", by: -1)
+        HStack(spacing: 6) {
+            button("minus", by: -1)
             Text("\(points)")
-                .font(.display(.headline).monospacedDigit())
+                .font(.display(.title2, weight: .heavy).monospacedDigit())
                 .foregroundStyle(Theme.ink)
                 .contentTransition(.numericText())
-                .frame(minWidth: 24)
-            button("plus.circle", by: 1)
+                .frame(minWidth: 30)
+            button("plus", by: 1)
         }
         .fixedSize()
         .sensoryFeedback(.selection, trigger: points)
@@ -221,12 +222,14 @@ struct PointsControl: View {
 
     private func button(_ symbol: String, by offset: Int) -> some View {
         let allowed = isAllowed(points + offset)
+        // A round button sunk into the ground; faint when it can't go further.
         return Button { change(by: offset) } label: {
             Image(systemName: symbol)
-                .font(.title2)
-                .foregroundStyle(allowed ? Theme.tint : Theme.inkSoft.opacity(0.4))
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+                .font(.body.weight(.bold))
+                .foregroundStyle(allowed ? Theme.ink : Theme.ink.opacity(0.3))
+                .frame(width: 44, height: 44)
+                .background(Theme.fill.opacity(allowed ? 1 : 0.5), in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.squish)
         .disabled(!allowed)
@@ -247,6 +250,8 @@ struct CriterionEditRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var criterion: Criterion
     var color: Color
+    /// The criterion's place in its system, so its marks keep their shape.
+    var slot: Int
     /// The first thing that stops this criterion from being published.
     var problem: String?
     var canMoveUp: Bool
@@ -275,31 +280,29 @@ struct CriterionEditRow: View {
                 }
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 4) // the menu's 44pt target brings its own space
-        .padding(.vertical, 8)
-        .frame(minHeight: 60)
+        .padding(.trailing, -10) // the menu's 44pt target brings its own space
+        .padding(.vertical, 10)
+        .frame(minHeight: 64)
     }
 
     private var openButton: some View {
         Button(action: onOpen) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle().fill(color).frame(width: 10, height: 10).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(criterion.name.isBlank ? "Unnamed criterion" : criterion.name)
-                            .font(.display(.headline))
-                            .foregroundStyle(criterion.name.isBlank ? Theme.inkSoft : Theme.ink)
-                            .lineLimit(2)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Theme.inkSoft)
-                            .accessibilityHidden(true)
-                    }
-                    status
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(criterion.name.isBlank ? "Unnamed criterion" : criterion.name)
+                        .font(.display(.headline, weight: .bold))
+                        .foregroundStyle(criterion.name.isBlank ? Theme.inkSoft : Theme.ink)
+                        .lineLimit(2)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.inkSoft)
+                        .accessibilityHidden(true)
                 }
-                .multilineTextAlignment(.leading)
+                // One mark per point it is given: none at all for a criterion given nothing.
+                TallyRow(points: criterion.maxPoints, max: criterion.maxPoints, color: color, slot: slot)
+                status
             }
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -332,7 +335,7 @@ struct CriterionEditRow: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.headline)
-                .foregroundStyle(Theme.inkSoft)
+                .foregroundStyle(Theme.ink)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

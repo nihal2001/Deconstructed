@@ -43,10 +43,11 @@ struct DiscoverView: View {
         @Bindable var discovery = model.discovery
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacing) {
+                VStack(alignment: .leading, spacing: 18) {
                     sections
                 }
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Theme.spacing)
             }
             .screenBackground()
             .navigationTitle("Discover")

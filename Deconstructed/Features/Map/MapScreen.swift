@@ -65,7 +65,8 @@ struct MapScreen: View {
         func add(_ restaurantID: UUID, kind: MapPin.Kind) {
             guard let ref = model.restaurants[restaurantID], let coordinate = coordinates[restaurantID],
                   used.insert(ref.providerPlaceID).inserted else { return }
-            pins.append(MapPin(id: ref.providerPlaceID, coordinate: coordinate, kind: kind))
+            let score = kind == .visited ? PlaceScore.latest(in: model, placeID: ref.providerPlaceID)?.total : nil
+            pins.append(MapPin(id: ref.providerPlaceID, coordinate: coordinate, kind: kind, score: score))
         }
 
         if filter != .wantToTry {
@@ -123,20 +124,19 @@ struct MapScreen: View {
         return statusSlot == .results(0) ? .noResults : .none
     }
 
+    /// The bottom safe area, which includes the floating tab bar.
+    @State private var safeBottom: CGFloat = 0
+
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .top) {
                 map
-
-                // Keeps the status bar readable over busy parts of the map.
-                LinearGradient(colors: [Theme.canvas.opacity(0.85), Theme.canvas.opacity(0)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 110)
-                    .ignoresSafeArea(edges: .top)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-
+                // The controls float as flat pale paper over the map, so it needs no fade behind them.
                 controls
             }
+            // The map runs under the floating tab bar, so its logo and legal link need lifting
+            // by the bottom safe area too.
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
             .overlay(alignment: .bottom) { floatingRow }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if bottomSlot != .none {
@@ -156,7 +156,7 @@ struct MapScreen: View {
             .navigationTitle("Map")
             .toolbar(.hidden, for: .navigationBar)
             .appRoutes()
-            .sheet(isPresented: $showAreaPicker) { AreaPickerSheet() }
+            .sheet(isPresented: $showAreaPicker) { AreaPickerSheet(ground: .map) }
             .task(id: pinSourceKey) { await resolveCoordinates() }
             .onAppear(perform: setInitialCamera)
             .onChange(of: location.searchOrigin) { _, origin in
@@ -177,8 +177,8 @@ struct MapScreen: View {
             showsUserLocation: location.access == .granted,
             topInset: filtersHeight + statusHeight,
             // A group's count sits over the logo's corner, so the logo moves above that too.
-            bottomInset: bottomSlot == .none ? 0 : cardHeight + (isGroupOpen ? floatingHeight : 0),
-            revealInset: cardHeight + floatingHeight,
+            bottomInset: safeBottom + (bottomSlot == .none ? 0 : cardHeight + (isGroupOpen ? floatingHeight : 0)),
+            revealInset: safeBottom + cardHeight + floatingHeight,
             onMove: { center, radius, bounds in discovery.mapMoved(center: center, radiusMeters: radius, bounds: bounds) },
             onSelectGroup: { ids in
                 group = ids
@@ -204,11 +204,14 @@ struct MapScreen: View {
         }
     }
 
-    /// Always one line: at large text sizes it scrolls instead of covering more of the map.
+    /// Always one line: at large text sizes it scrolls instead of covering more of the map. The
+    /// chips sit on one pale paper pill, so they read over any part of the map.
     private var filterRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             SegmentedChips(title: "Filter pins", options: Filter.allCases, selection: $filter,
                            wraps: false, symbol: { $0.symbol }) { $0.rawValue }
+                .padding(.horizontal, 5)
+                .liquidGlass(Capsule())
         }
         .contentMargins(.horizontal, 12, for: .scrollContent)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -246,11 +249,11 @@ struct MapScreen: View {
                 Text("Search this area")
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.onTint)
-            .padding(.horizontal, 16)
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 18)
             .frame(minHeight: 44)
             .contentShape(Capsule())
-            .liquidGlass(Capsule(), tint: Theme.tint, interactive: true)
+            .liquidGlass(Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(discovery.visibleMapArea == nil)

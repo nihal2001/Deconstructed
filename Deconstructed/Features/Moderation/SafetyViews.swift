@@ -18,54 +18,66 @@ struct TermsGateView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                rulesCard.padding(Theme.spacing)
+                rulesList
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.vertical, Theme.spacing)
             }
             .floatingFooter {
                 AsyncButton("I agree") { try await model.acceptTerms() }
                     .buttonStyle(.primary)
-                    .padding(.horizontal, Theme.spacing)
+                    .padding(.horizontal, Theme.margin)
                     .padding(.vertical, 10)
             }
             .screenBackground()
             .navigationTitle("Before you post")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Sign out") { Task { await model.signOut() } }
                 }
             }
         }
+        // Before the tabs, on the account's own paper.
+        .ground(.profile)
     }
 
-    private var rulesCard: some View {
+    /// The rules as flat rows on the ground, each under a rule, numbered in Bricolage.
+    private var rulesList: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle("Community rules")
-            ForEach(Self.rules, id: \.self) { rule in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("•").foregroundStyle(Theme.inkSoft).accessibilityHidden(true)
-                    Text(rule).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 0) {
+                RowDivider(inset: 0)
+                ForEach(Array(Self.rules.enumerated()), id: \.element) { index, rule in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text("\(index + 1)")
+                            .font(.display(.title3))
+                            .foregroundStyle(Theme.ink)
+                            .frame(minWidth: 22, alignment: .leading)
+                            .accessibilityHidden(true)
+                        Text(rule).font(.body).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 12)
+                    RowDivider(inset: 0)
                 }
-                .font(.body)
             }
-            RowDivider(inset: 0)
             Text(CommunityRules.enforcement)
                 .font(.subheadline)
                 .foregroundStyle(Theme.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
-            RowDivider(inset: 0)
             FlowLayout(spacing: 20, lineSpacing: 0) {
                 legalLink("Terms of Use", url: AppLinks.terms)
                 legalLink("Privacy Policy", url: AppLinks.privacy)
             }
             .padding(.vertical, -8) // full-height targets without extra space round them
         }
-        .card()
     }
 
     private func legalLink(_ title: String, url: URL) -> some View {
         Link(destination: url) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.tint)
+                .foregroundStyle(Theme.ink)
+                .underline()
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -92,7 +104,10 @@ struct ReportSheet: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
-                    content.padding(Theme.spacing).id(Self.topID)
+                    content
+                        .padding(.horizontal, Theme.margin)
+                        .padding(.vertical, Theme.spacing)
+                        .id(Self.topID)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .floatingFooter { footer }
@@ -109,14 +124,22 @@ struct ReportSheet: View {
             }
         }
         .presentationDetents([.large])
+        // On the paper it was opened from, never on glass.
+        .presentationBackgroundGround()
     }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: Theme.spacing) {
             if let errorMessage { ErrorBanner(message: errorMessage) }
             SectionTitle("What's wrong?", detail: "Reports are private. The person you report isn't told who sent it.")
-            RowPanel(ReportReason.allCases) { reasonRow($0) }
-                .sensoryFeedback(.selection, trigger: reason)
+            VStack(spacing: 0) {
+                RowDivider(inset: 0)
+                ForEach(ReportReason.allCases) { option in
+                    reasonRow(option)
+                    RowDivider(inset: 0)
+                }
+            }
+            .sensoryFeedback(.selection, trigger: reason)
             if reason != nil {
                 TextField("Anything else we should know (optional)", text: $details, axis: .vertical)
                     .lineLimit(2...5)
@@ -132,17 +155,17 @@ struct ReportSheet: View {
             withAnimation(Motion.pop) { reason = option }
         } label: {
             HStack(spacing: 12) {
+                // The chosen reason is circled by the pen ring.
                 Text(option.title)
                     .font(.body.weight(isChosen ? .semibold : .regular))
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.leading)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .penRing(isChosen, inset: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 10), stretch: true)
+                    .padding(.leading, -6)
                 Spacer(minLength: 8)
-                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isChosen ? Theme.tint : Theme.inkSoft)
-                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
@@ -159,7 +182,7 @@ struct ReportSheet: View {
                 .disabled(reason == nil || isSending)
                 .accessibilityHint(reason == nil ? "Choose what's wrong first" : "")
         }
-        .padding(.horizontal, Theme.spacing)
+        .padding(.horizontal, Theme.margin)
         .padding(.vertical, 10)
     }
 
@@ -191,9 +214,15 @@ struct BlockedPeopleView: View {
                 if let people {
                     if people.isEmpty {
                         EmptyState(symbol: "hand.raised", title: "No one blocked",
-                                   message: "Block someone from their profile. You won't see each other's reviews or find each other in search.").card()
+                                   message: "Block someone from their profile. You won't see each other's reviews or find each other in search.")
                     } else {
-                        RowPanel(people, dividerInset: 64) { row($0) } // in line with the names
+                        VStack(spacing: 0) {
+                            RowDivider(inset: 0)
+                            ForEach(people) { person in
+                                row(person)
+                                RowDivider(inset: 0)
+                            }
+                        }
                     }
                 } else if let errorMessage {
                     ErrorBanner(message: errorMessage) { Task { await load() } }
@@ -201,10 +230,12 @@ struct BlockedPeopleView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                 }
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Blocked people")
+        .navigationBarTitleDisplayMode(.large)
         .task { await load() }
     }
 
@@ -218,7 +249,8 @@ struct BlockedPeopleView: View {
             } label: {
                 Text("Unblock")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.tint)
+                    .foregroundStyle(Theme.ink)
+                    .underline()
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -226,7 +258,6 @@ struct BlockedPeopleView: View {
             .fixedSize()
             .accessibilityLabel("Unblock \(person.displayName)")
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
 
@@ -256,15 +287,19 @@ struct ModerationQueueView: View {
                 if let reports {
                     if reports.isEmpty {
                         EmptyState(symbol: "checkmark.seal", title: "Nothing to review",
-                                   message: "New reports appear here, oldest first.").card()
+                                   message: "New reports appear here, oldest first.")
                     } else {
                         Text(reports.count == 1 ? "1 open report" : "\(reports.count) open reports, oldest first")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.ink)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    ForEach(reports) { report in
-                        ReportCard(report: report) { await load() }
+                    VStack(spacing: 0) {
+                        ForEach(reports) { report in
+                            RowDivider(inset: 0)
+                            ReportCard(report: report) { await load() }
+                        }
+                        if !reports.isEmpty { RowDivider(inset: 0) }
                     }
                 } else if let errorMessage {
                     ErrorBanner(message: errorMessage) { Task { await load() } }
@@ -272,10 +307,12 @@ struct ModerationQueueView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                 }
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
         .navigationTitle("Moderation queue")
+        .navigationBarTitleDisplayMode(.large)
         .refreshable { await load() }
         .task { await load() }
     }
@@ -307,7 +344,7 @@ private struct ReportCard: View {
                 Tag(text: report.reason.title)
             }
             Text("\(snapshot.displayName) · @\(snapshot.username)")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                .font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink)
             Text(report.createdAt.visitFormatted).font(.caption).foregroundStyle(Theme.inkSoft)
             if !report.details.isEmpty {
                 Text("Reporter: \(report.details)").font(.subheadline).foregroundStyle(Theme.inkSoft)
@@ -330,10 +367,10 @@ private struct ReportCard: View {
                     }
                 }
             }
-            RowDivider(inset: 0)
-            actions
+            actions.padding(.top, 4)
         }
-        .card()
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }),
                             titleVisibility: .visible, presenting: pendingAction) { action in
             AsyncButton("Confirm", role: action == .dismiss ? nil : .destructive) {
@@ -346,28 +383,29 @@ private struct ReportCard: View {
         }
     }
 
-    /// Dismissing is as easy to reach as acting, so a harmless report isn't behind the removals.
+    /// Dismissing is the dark pill and comes first, so a harmless report isn't behind the
+    /// removals; acting sits beside it, sunk into the ground.
     private var actions: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             Button("Dismiss") { pendingAction = .dismiss }
-                .buttonStyle(.secondary)
+                .buttonStyle(.primary)
                 .accessibilityLabel("Dismiss report about \(snapshot.displayName)")
             Menu {
                 Button(report.targetKind.removeTitle, systemImage: "trash", role: .destructive) { pendingAction = .removeContent }
                 Button("Ban account", systemImage: "nosign", role: .destructive) { pendingAction = .ban }
                 Button("Delete account", systemImage: "person.crop.circle.badge.xmark", role: .destructive) { pendingAction = .deleteAccount }
             } label: {
-                // `SecondaryButtonStyle`'s look, drawn here because button styles don't reliably reach a menu.
+                // A sunk pill as tall as the dark one beside it, drawn here because button styles don't reliably reach a menu.
                 Text("Take action")
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .font(.headline)
                     .foregroundStyle(Theme.ink)
-                    .frame(maxWidth: .infinity, minHeight: 24)
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .padding(.vertical, 13)
+                    .padding(.horizontal, 18)
                     .contentShape(Capsule())
-                    .plate(Capsule())
+                    .background(Theme.fill, in: Capsule())
             }
             .accessibilityLabel("Take action on report about \(snapshot.displayName)")
         }

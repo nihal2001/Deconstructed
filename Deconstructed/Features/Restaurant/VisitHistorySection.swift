@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Your visits to one restaurant, unfinished ones first. Draws nothing when the Scores section
-/// already shows, and links to, the only visit there is.
+/// Your visits to one restaurant as plain rows on the ground, unfinished ones first. Draws
+/// nothing when the Scores section already shows, and links to, the only visit there is.
 struct VisitHistorySection: View {
     /// Newest first.
     var visits: [Visit]
@@ -15,13 +15,16 @@ struct VisitHistorySection: View {
         let ordered = drafts + completed
         if !drafts.isEmpty || completed.count > 1 {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("Your visits")
-                RowPanel(showsAll ? ordered : Array(ordered.prefix(Self.shortCount))) { visit in
-                    NavigationLink(value: Route.visit(visit, author: nil)) {
-                        // With one completed visit there's nothing to tell it apart from.
-                        VisitHistoryRow(visit: visit, countsInRankings: completed.count > 1 && visit.id == completed.first?.id)
+                SectionTitle("Visits")
+                VStack(spacing: 0) {
+                    ForEach(showsAll ? ordered : Array(ordered.prefix(Self.shortCount))) { visit in
+                        if visit.id != ordered.first?.id { RowDivider(inset: 0) }
+                        NavigationLink(value: Route.visit(visit, author: nil)) {
+                            // With one completed visit there's nothing to tell it apart from.
+                            VisitHistoryRow(visit: visit, countsInRankings: completed.count > 1 && visit.id == completed.first?.id)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 if !showsAll, ordered.count > Self.shortCount {
                     Button("Show all \(ordered.count) visits") {
@@ -39,25 +42,37 @@ struct VisitHistorySection: View {
     }
 }
 
+/// A photo from the visit if it has one, the date and the start of the note, then the total
+/// big on the right (or what's left to do on a draft).
 private struct VisitHistoryRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     var visit: Visit
     var countsInRankings: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                // The score drops under the date when the two don't fit on one line.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) {
-                        date
-                        Spacer(minLength: 12)
-                        status
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        date
-                        status
-                    }
+        HStack(spacing: 14) {
+            if let photo = visit.photos.first, !typeSize.isAccessibilitySize {
+                PhotoThumbnail(photo: photo, size: 76)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(visit.visitedOn.visitFormatted)
+                    .font(.display(.headline, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                if let revision = visit.activeRevision {
+                    Text(model.systemName(revision.systemID))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkSoft)
+                } else {
+                    Tag(text: "Draft · finish scoring", symbol: "pencil", tone: .warning)
+                        .padding(.vertical, 2)
+                }
+                if !visit.notes.isEmpty {
+                    Text(visit.notes)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkSoft)
+                        .lineLimit(2)
                 }
                 if countsInRankings {
                     HStack(spacing: 4) {
@@ -68,31 +83,32 @@ private struct VisitHistoryRow: View {
                     .foregroundStyle(Theme.positive)
                 }
             }
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.inkSoft)
-                .accessibilityHidden(true)
+            if let revision = visit.activeRevision {
+                Text(revision.total.map(String.init) ?? "–")
+                    .font(.display(.title))
+                    .foregroundStyle(Theme.ink)
+                    .monospacedDigit()
+            }
         }
-        .frame(minHeight: 28)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 
-    private var date: some View {
-        Text(visit.visitedOn.visitFormatted)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.ink)
-    }
-
-    @ViewBuilder
-    private var status: some View {
+    private var spoken: String {
+        var parts = [visit.visitedOn.visitFormatted]
         if let revision = visit.activeRevision {
-            ScoreBadge(total: revision.total, systemName: model.systemName(revision.systemID), size: .compact)
+            parts.append("\(revision.total.map(String.init) ?? "No score") out of \(RankingRules.totalPoints), \(model.systemName(revision.systemID)) system")
         } else {
-            Tag(text: "Draft · finish scoring", symbol: "pencil", tone: .warning)
+            parts.append("Draft, finish scoring")
         }
+        if !visit.notes.isEmpty { parts.append(visit.notes) }
+        if !visit.photos.isEmpty { parts.append(visit.photos.count == 1 ? "1 photo" : "\(visit.photos.count) photos") }
+        if countsInRankings { parts.append("Counts in your rankings") }
+        return parts.joined(separator: ". ")
     }
 }

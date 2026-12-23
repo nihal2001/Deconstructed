@@ -26,8 +26,13 @@ struct FriendsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacing) {
+                VStack(alignment: .leading, spacing: 0) {
+                    TabTitleRow(title: "Friends") {
+                        TabGlyphButton(title: "Find people", symbol: "person.badge.plus", action: findPeople)
+                    }
                     SegmentedChips(title: "Section", options: Pane.allCases, selection: $pane) { title(of: $0) }
+                        .padding(.top, 6)
+                    RowDivider(inset: 0).padding(.top, 10)
 
                     switch pane {
                     case .feed: feedPane
@@ -35,17 +40,17 @@ struct FriendsView: View {
                     case .followers: followersPane
                     }
                 }
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, 8)
+                .padding(.bottom, Theme.spacing)
             }
             .screenBackground()
+            // The title is set big in the page, with "Find people" beside it, so the bar is hidden
+            // here. The title still names the screen for the Back button of anything pushed.
             .navigationTitle("Friends")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Find people", systemImage: "person.badge.plus", action: findPeople)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .appRoutes()
-            .navigationDestination(for: FindPeopleDestination.self) { _ in FindPeopleView() }
+            .navigationDestination(for: FindPeopleDestination.self) { _ in FindPeopleView().clearsFloatingBar() }
             .confirmationDialog("Remove \(followerToRemove?.displayName ?? "this person") as a follower?",
                                 isPresented: $confirmRemove, titleVisibility: .visible, presenting: followerToRemove) { follower in
                 AsyncButton("Remove", role: .destructive) { try await remove(follower) }
@@ -76,15 +81,22 @@ struct FriendsView: View {
                 EmptyState(symbol: "person.2", title: "Your feed is quiet",
                            message: "Follow people to see the visits they've chosen to share, with the full breakdown behind each score.",
                            actionTitle: "Find people", action: findPeople)
-                    .card()
+                    .padding(.top, 8)
             } else {
-                ForEach(feed) { FeedCard(item: $0) }
+                ForEach(Array(feed.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { RowDivider(inset: 0) }
+                    FeedCard(item: item)
+                }
+                RowDivider(inset: 0)
                 Text("You only see reviews people have made public or shared with followers.")
                     .font(.footnote).foregroundStyle(Theme.inkSoft)
+                    .padding(.top, 14)
                 ProviderAttribution(isDemo: model.isDemo, thirdParty: nil)
+                    .padding(.top, 10)
             }
         } else if let feedError {
             ErrorBanner(message: feedError) { Task { await loadFeed() } }
+                .padding(.top, 14)
         } else {
             loading
         }
@@ -103,9 +115,9 @@ struct FriendsView: View {
                 EmptyState(symbol: "person.2", title: "You don't follow anyone yet",
                            message: "Follow people to see the visits they share.",
                            actionTitle: "Find people", action: findPeople)
-                    .card()
+                    .padding(.top, 8)
             } else {
-                RowPanel(sorted(following), dividerInset: 64) { person in
+                peopleRows(sorted(following)) { person in
                     PersonRow(person: person) { followButton(person) }
                 }
             }
@@ -119,10 +131,10 @@ struct FriendsView: View {
         let note = "Followers can read the reviews you share with followers."
         if let followers {
             if followers.isEmpty {
-                EmptyState(symbol: "person.2", title: "No followers yet", message: note).card()
+                EmptyState(symbol: "person.2", title: "No followers yet", message: note).padding(.top, 8)
             } else {
-                Text(note).font(.footnote).foregroundStyle(Theme.inkSoft)
-                RowPanel(sorted(followers), dividerInset: 64) { follower in
+                Text(note).font(.footnote).foregroundStyle(Theme.inkSoft).padding(.top, 12)
+                peopleRows(sorted(followers)) { follower in
                     PersonRow(person: follower) {
                         followButton(follower)
                         followerMenu(follower)
@@ -134,10 +146,22 @@ struct FriendsView: View {
         }
     }
 
+    /// People as plain rows on the ground, split by rules from the name onwards.
+    private func peopleRows<Row: View>(_ people: [UserProfile], @ViewBuilder row: @escaping (UserProfile) -> Row) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
+                if index > 0 { RowDivider(inset: 50) }
+                row(person)
+            }
+        }
+        .padding(.top, 4)
+    }
+
     @ViewBuilder
     private var peoplePlaceholder: some View {
         if let peopleError {
             ErrorBanner(message: peopleError) { Task { await loadPeople() } }
+                .padding(.top, 14)
         } else {
             loading
         }

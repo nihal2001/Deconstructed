@@ -52,7 +52,8 @@ struct EditProfileSheet: View {
                     nameField
                     usernameField
                 }
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Theme.spacing)
                 .disabled(isSaving)
             }
             .partialSheetBackground()
@@ -73,6 +74,8 @@ struct EditProfileSheet: View {
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(hasChanges || isSaving)
+        // On the Profile's paper, never on glass.
+        .environment(\.ground, .profile)
     }
 
     // MARK: Sections
@@ -81,7 +84,7 @@ struct EditProfileSheet: View {
     private var avatar: some View {
         var preview = original
         preview.displayName = displayName
-        return Avatar(profile: preview, size: 64).frame(maxWidth: .infinity)
+        return Avatar(profile: preview, size: 88).frame(maxWidth: .infinity)
     }
 
     private var nameField: some View {
@@ -139,7 +142,7 @@ struct EditProfileSheet: View {
 
     private func fieldLabel(_ text: String) -> some View {
         // The field itself carries the same name for VoiceOver.
-        Text(text).font(.dataKey).foregroundStyle(Theme.inkSoft).accessibilityHidden(true)
+        Text(text).font(.footnote.weight(.medium)).foregroundStyle(Theme.inkSoft).padding(.leading, 4).accessibilityHidden(true)
     }
 
     private func problem(_ text: String) -> some View {

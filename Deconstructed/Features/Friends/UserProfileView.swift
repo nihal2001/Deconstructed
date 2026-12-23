@@ -25,13 +25,16 @@ struct UserProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.spacing) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
-                if !isMe, isFollowing != nil || errorMessage == nil { followSection }
-                SectionTitle("Visits")
-                visitList
+                RowDivider(inset: 0).padding(.top, 18)
+                SectionTitle("Visits").padding(.top, 8)
+                visitList.padding(.top, 6)
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, 4)
+            .padding(.bottom, Theme.spacing)
+            .background(alignment: .top) { TitleShapes(star: nil) }
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
@@ -61,44 +64,54 @@ struct UserProfileView: View {
         }
         .refreshable { await load() }
         .task { await load() }
+        // Other people live on the Friends mint, whichever tab opened them.
+        .ground(.friends)
     }
 
     // MARK: Who they are
 
+    /// A big avatar with the follow state beside it, then the name set big and the handle.
     private var header: some View {
-        HStack(spacing: 14) {
-            Avatar(profile: user, size: 64)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(user.displayName)
-                        .font(.display(.title2, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    if model.isDemo { DemoBadge(label: "Demo profile, not a real person") }
-                }
-                Text("@\(user.username)").font(.subheadline).foregroundStyle(Theme.inkSoft)
+        let showsFollow = !isMe && (isFollowing != nil || errorMessage == nil)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                Avatar(profile: user, size: 88)
+                Spacer(minLength: 0)
+                if showsFollow { followButton }
             }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(user.displayName)
+                    .font(.display(.largeTitle))
+                    .foregroundStyle(Theme.ink)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                if model.isDemo { DemoBadge(label: "Demo profile, not a real person") }
+            }
+            .padding(.top, 14)
+            Text("@\(user.username)").font(.subheadline).foregroundStyle(Theme.inkSoft)
+                .padding(.top, 2)
+            if showsFollow { followNote.padding(.top, 8) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Holds its place but stays hidden until the follow is known, so the button never offers
     /// the wrong thing.
-    private var followSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            FollowButton(user: user, isFollowing: isFollowing ?? false, prominence: .primary) { nowFollowing in
-                isFollowing = nowFollowing
-                Task { await load() }
-            }
-            Text(isFollowing == true
-                ? "You can see public and followers-only reviews."
-                : "Follow to see reviews shared with followers.")
-                .font(.footnote)
-                .foregroundStyle(Theme.inkSoft)
+    private var followButton: some View {
+        FollowButton(user: user, isFollowing: isFollowing ?? false, prominence: .primary) { nowFollowing in
+            isFollowing = nowFollowing
+            Task { await load() }
         }
-        .opacity(isFollowing == nil ? 0 : 1)
-        .disabled(isFollowing == nil)
-        .accessibilityHidden(isFollowing == nil)
+        .modifier(HiddenUntilKnown(isKnown: isFollowing != nil))
+    }
+
+    private var followNote: some View {
+        Text(isFollowing == true
+            ? "You can see public and followers-only reviews."
+            : "Follow to see reviews shared with followers.")
+            .font(.footnote)
+            .foregroundStyle(Theme.inkSoft)
+            .modifier(HiddenUntilKnown(isKnown: isFollowing != nil))
     }
 
     // MARK: Visits
@@ -107,21 +120,28 @@ struct UserProfileView: View {
     private var visitList: some View {
         if let visits {
             if visits.isEmpty {
-                Text(emptyMessage).font(.subheadline).foregroundStyle(Theme.inkSoft).card()
+                Text(emptyMessage).font(.subheadline).foregroundStyle(Theme.inkSoft)
+                    .padding(.vertical, 8)
             } else {
                 ForEach(months(of: visits)) { month in
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text(month.title)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(Theme.inkSoft)
                             .accessibilityAddTraits(.isHeader)
-                        RowPanel(month.visits) { visitRow($0) }
+                            .padding(.top, 10)
+                        ForEach(Array(month.visits.enumerated()), id: \.element.id) { index, visit in
+                            if index > 0 { RowDivider(inset: 0) }
+                            visitRow(visit)
+                        }
                     }
                 }
                 ProviderAttribution(isDemo: model.isDemo, thirdParty: nil)
+                    .padding(.top, 16)
             }
         } else if let errorMessage {
             ErrorBanner(message: errorMessage) { Task { await load() } }
+                .padding(.top, 8)
         } else {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 30)
         }
@@ -129,8 +149,8 @@ struct UserProfileView: View {
 
     private func visitRow(_ visit: Visit) -> some View {
         NavigationLink(value: Route.visit(visit, author: user)) {
-            VisitScoreBlock(visit: visit, showsDate: true)
-                .padding(14)
+            VisitRowBlock(visit: visit)
+                .padding(.vertical, 12)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -171,5 +191,18 @@ struct UserProfileView: View {
             // Leaving the screen cancels the load, which is no error.
             if request == latestLoad, !Task.isCancelled, visits == nil { errorMessage = error.localizedDescription }
         }
+    }
+}
+
+/// Keeps a control's room but hides it, and keeps it from being used or read, until what it
+/// should say is known.
+private struct HiddenUntilKnown: ViewModifier {
+    var isKnown: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isKnown ? 1 : 0)
+            .disabled(!isKnown)
+            .accessibilityHidden(!isKnown)
     }
 }

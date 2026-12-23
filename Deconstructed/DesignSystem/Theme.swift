@@ -261,6 +261,21 @@ enum Bricolage {
     /// Bricolage Grotesque at `size` and `weight` (200 to 800), scaled with Dynamic Type like
     /// `style`. The variable font's optical size follows the point size.
     static func uiFont(size: CGFloat, weight: CGFloat, relativeTo style: UIFont.TextStyle) -> UIFont {
+        // Building a variable font is slow and views ask for the same few faces on every redraw,
+        // so each face is made once per text size setting.
+        let category = UITraitCollection.current.preferredContentSizeCategory
+        let key = "\(size)|\(weight)|\(style.rawValue)|\(category.rawValue)"
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        if let cached = cache[key] { return cached }
+        let made = make(size: size, weight: weight, relativeTo: style)
+        cache[key] = made
+        return made
+    }
+
+    private static var cache: [String: UIFont] = [:]
+    private static let cacheLock = NSLock()
+
+    private static func make(size: CGFloat, weight: CGFloat, relativeTo style: UIFont.TextStyle) -> UIFont {
         let axes: [NSNumber: CGFloat] = [
             NSNumber(value: 0x7767_6874): weight,                 // 'wght'
             NSNumber(value: 0x6F70_737A): min(max(size, 12), 96), // 'opsz'

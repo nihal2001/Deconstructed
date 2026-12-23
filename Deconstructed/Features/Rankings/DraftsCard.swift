@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Unfinished ratings, one tap from carrying on. Shows the latest draft and folds the rest away,
-/// so old drafts never push the ranking down the screen.
+/// so old drafts never push the ranking down the screen. Plain rows on the ground, split by rules.
 struct DraftsCard: View {
     @Environment(AppModel.self) private var model
     /// Newest first.
@@ -15,15 +15,14 @@ struct DraftsCard: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(showsAll ? drafts : Array(drafts.prefix(1))) { visit in
-                if visit.id != drafts.first?.id { RowDivider(inset: 12) }
+                if visit.id != drafts.first?.id { RowDivider(inset: 0) }
                 row(visit)
             }
             if drafts.count > 1 {
-                RowDivider(inset: 12)
+                RowDivider(inset: 0)
                 toggle
             }
         }
-        .card(padding: 0)
         .confirmationDialog(
             "Delete this visit?",
             isPresented: Binding(get: { draftToDelete != nil }, set: { if !$0 { draftToDelete = nil } }),
@@ -60,7 +59,7 @@ struct DraftsCard: View {
             Text(showsAll ? "Show fewer" : "Show \(others) more draft\(others == 1 ? "" : "s")")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.tint)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.squish)
@@ -80,7 +79,7 @@ private struct DraftRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(model.displayName(for: visit.restaurantID))
-                        .font(.display(.headline))
+                        .font(.display(.headline, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
                     if place?.isDemo == true { DemoBadge() }
@@ -91,17 +90,17 @@ private struct DraftRow: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Only the look of a button: the whole row is the target.
+            // Only the look of a button: the whole row is the target. A sunk pill, like `.secondary`.
             Text("Resume")
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                .foregroundStyle(Theme.tint)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .plate(Capsule())
+                .frame(minHeight: 38)
+                .background(Theme.fill, in: Capsule())
                 .fixedSize()
                 .opacity(place?.name == nil ? 0.5 : 1)
         }
-        .padding(12)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
     }
 }

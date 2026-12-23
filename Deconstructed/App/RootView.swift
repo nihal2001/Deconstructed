@@ -61,26 +61,38 @@ struct ReconnectView: View {
 
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
+    /// Tabs are built the first time they're opened, then kept, so each keeps its place.
+    @State private var opened: Set<AppTab> = []
+    /// How much of the bottom the floating bar (and the demo tag) covers, above the home indicator.
+    @State private var barHeight: CGFloat = 84
 
     var body: some View {
         @Bindable var model = model
-        TabView(selection: $model.selectedTab) {
+        ZStack {
             ForEach(AppTab.allCases, id: \.self) { tab in
-                screen(for: tab)
-                    .environment(\.ground, tab.ground)
-                    .toolbar(.hidden, for: .tabBar)
-                    .tag(tab)
+                if opened.contains(tab) || tab == model.selectedTab {
+                    let isCurrent = tab == model.selectedTab
+                    screen(for: tab)
+                        .environment(\.ground, tab.ground)
+                        .environment(\.floatingBarInset, barHeight)
+                        .opacity(isCurrent ? 1 : 0)
+                        .allowsHitTesting(isCurrent)
+                        .accessibilityHidden(!isCurrent)
+                }
             }
         }
-        // The floating bar takes the bottom inset, so every screen's content can scroll under it.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // The bar floats over every tab. Each screen keeps its content clear of it with
+        // `clearsFloatingBar()` (applied by `appRoutes()`), and scrolling content runs under it.
+        .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 if model.isDemo { DemoRibbon() }
                 FloatingTabBar(selection: $model.selectedTab)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 6)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height + 6 } action: { barHeight = $0 }
         }
+        .onChange(of: model.selectedTab, initial: true) { _, tab in opened.insert(tab) }
     }
 
     @ViewBuilder
@@ -203,18 +215,52 @@ enum Route: Hashable {
     case saved, visited
 }
 
-extension View {
-    func appRoutes() -> some View {
-        navigationDestination(for: Route.self) { route in
-            switch route {
-            case .restaurant(let placeID): RestaurantProfileView(placeID: placeID)
-            case .visit(let visit, let author): VisitDetailView(visitID: visit.id, snapshot: visit, author: author)
-            case .user(let profile): UserProfileView(user: profile)
-            case .rankingSystems: RankingSystemsView()
-            case .system(let id): SystemDetailView(systemID: id)
-            case .saved: SavedListView()
-            case .visited: VisitedListView()
-            }
+private struct FloatingBarInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// How much of the bottom the floating tab bar covers. Zero outside the tabs (sheets, sign in).
+    var floatingBarInset: CGFloat {
+        get { self[FloatingBarInsetKey.self] }
+        set { self[FloatingBarInsetKey.self] = newValue }
+    }
+}
+
+private struct ClearsFloatingBar: ViewModifier {
+    @Environment(\.floatingBarInset) private var inset
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if inset > 0 { Color.clear.frame(height: inset).allowsHitTesting(false) }
         }
+    }
+}
+
+extension View {
+    /// Keeps this screen's content clear of the floating tab bar; scrolling content still runs
+    /// under it.
+    func clearsFloatingBar() -> some View {
+        modifier(ClearsFloatingBar())
+    }
+
+    /// Every tab's root calls this inside its navigation stack: it adds the shared destinations
+    /// and keeps the root and every pushed screen clear of the floating tab bar.
+    func appRoutes() -> some View {
+        clearsFloatingBar()
+            .navigationDestination(for: Route.self) { route in
+                Group {
+                    switch route {
+                    case .restaurant(let placeID): RestaurantProfileView(placeID: placeID)
+                    case .visit(let visit, let author): VisitDetailView(visitID: visit.id, snapshot: visit, author: author)
+                    case .user(let profile): UserProfileView(user: profile)
+                    case .rankingSystems: RankingSystemsView()
+                    case .system(let id): SystemDetailView(systemID: id)
+                    case .saved: SavedListView()
+                    case .visited: VisitedListView()
+                    }
+                }
+                .clearsFloatingBar()
+            }
     }
 }

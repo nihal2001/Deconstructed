@@ -72,7 +72,6 @@ struct SystemEditorView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 form
-                    .pinnedHeader { pointsBar }
                     .floatingFooter { footer(proxy) }
                     .onChange(of: errorMessage) { _, message in
                         // The banner is at the top, which may be well out of sight.
@@ -81,7 +80,7 @@ struct SystemEditorView: View {
             }
             .screenBackground()
             .navigationTitle(system == nil ? "New system" : "Edit system")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar { barButtons }
             .navigationDestination(isPresented: $showsCriterion) { [id = editingCriterionID] in
                 criterionEditor(id)
@@ -94,6 +93,9 @@ struct SystemEditorView: View {
             .interactiveDismissDisabled(hasChanges || isSaving)
             .onAppear(perform: load)
         }
+        .presentationBackgroundGround()
+        // Ranking systems live on the Profile's pink paper, wherever the editor is opened from.
+        .ground(.profile)
     }
 
     private var form: some View {
@@ -105,7 +107,8 @@ struct SystemEditorView: View {
                 criteriaSection
                 versionNote
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
             .id(Anchor.top)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -132,7 +135,7 @@ struct SystemEditorView: View {
         if let index = draft.criteria.firstIndex(where: { $0.id == id }) {
             let next = draft.criteria.indices.contains(index + 1) ? draft.criteria[index + 1] : nil
             CriterionEditorView(
-                criterion: $draft.criteria[index], color: Theme.criterionColor(index),
+                criterion: $draft.criteria[index], color: Theme.criterionColor(index), slot: index,
                 pointsLeft: RankingRules.totalPoints - draft.allocatedPoints,
                 nameProblem: duplicateNameMessage(for: draft.criteria[index], in: issues),
                 nextTitle: next.map { "Next: \($0.name.isBlank ? "unnamed criterion" : $0.name)" } ?? "Done",
@@ -172,21 +175,21 @@ struct SystemEditorView: View {
             .accessibilityLabel(showsForkDetail ? "Less about your own copy" : "More about your own copy")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        .padding(.bottom, 14)
+        .overlay(alignment: .bottom) { RowDivider(inset: 0) }
     }
 
     private var basics: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Name").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+                Text("Name").font(.footnote.weight(.medium)).foregroundStyle(Theme.inkSoft).padding(.leading, 4)
                 TextField("e.g. Date Night, Ramen, Brunch", text: $draft.name)
                     .focused($focus, equals: .name)
                     .inputField()
                     .accessibilityLabel("System name")
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Description").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+                Text("Description").font(.footnote.weight(.medium)).foregroundStyle(Theme.inkSoft).padding(.leading, 4)
                 TextField("What kind of place is this for, and what does it reward?", text: $draft.summary, axis: .vertical)
                     .lineLimit(2...5)
                     .focused($focus, equals: .summary)
@@ -194,36 +197,67 @@ struct SystemEditorView: View {
                     .accessibilityLabel("System description")
             }
         }
-        .card()
     }
 
-    /// The running total, pinned so it stays in view while the maximums below change it.
-    private var pointsBar: some View {
+    /// The running total, pinned at the foot of the form beside the main button, so it stays in
+    /// view while the maximums above change it.
+    private var pointsSummary: some View {
         let allocated = draft.allocatedPoints
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        return VStack(alignment: .leading, spacing: 8) {
-            layout {
-                Text("\(allocated) of \(RankingRules.totalPoints) points")
-                    .font(.display(.headline))
-                    .foregroundStyle(Theme.ink)
+        let isBalanced = allocated == RankingRules.totalPoints
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        let dish = Dish.key(cuisine: nil, name: draft.name)
+        return Group {
+            if focus != nil || isLarge {
+                // While typing, or at the largest sizes, one line leaves the form room.
+                Text("\(allocated) of \(RankingRules.totalPoints) points · \(pointsStatus)")
+                    .font(.display(.headline, weight: .bold))
+                    .foregroundStyle(isBalanced ? Theme.ink : Theme.warning)
                     .contentTransition(.numericText())
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Label(pointsStatus, systemImage: allocated == RankingRules.totalPoints ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(allocated == RankingRules.totalPoints ? Theme.positive : Theme.warning)
-            }
-            // The keyboard leaves little room, so only the total stays while typing.
-            if !draft.criteria.isEmpty, focus == nil {
-                AllocationStrip(criteria: draft.criteria, showsLegend: false)
+            } else {
+                fullSummary(allocated: allocated, isBalanced: isBalanced, dish: dish)
             }
         }
-        .padding(.horizontal, Theme.spacing)
-        .padding(.vertical, 10)
         .animation(reduceMotion ? nil : .snappy, value: allocated)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenPoints)
+    }
+
+    private func fullSummary(allocated: Int, isBalanced: Bool, dish: String?) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { totalNumber(allocated); totalUnit }
+                    VStack(alignment: .leading, spacing: 0) { totalNumber(allocated); totalUnit }
+                }
+                Label(pointsStatus, systemImage: isBalanced ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isBalanced ? Theme.positive : Theme.warning)
+                if !draft.criteria.isEmpty {
+                    AllocationTally(criteria: draft.criteria)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // A system named for a dish ("Ramen") gets that dish beside its total.
+            if let dish {
+                DishArt(key: dish)
+                    .frame(width: 88, height: 88)
+                    .padding(.trailing, -8)
+            }
+        }
+    }
+
+    private func totalNumber(_ allocated: Int) -> some View {
+        Text("\(allocated)")
+            .font(.display(size: 44, weight: .heavy, relativeTo: .largeTitle).monospacedDigit())
+            .foregroundStyle(Theme.ink)
+            .contentTransition(.numericText())
+    }
+
+    private var totalUnit: some View {
+        Text("of \(RankingRules.totalPoints) points")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.inkSoft)
     }
 
     private var pointsStatus: String {
@@ -243,30 +277,30 @@ struct SystemEditorView: View {
         let issues = issues
         return VStack(alignment: .leading, spacing: 12) {
             SectionTitle("Criteria").id(Anchor.criteria)
+            // Flat rows on the ground, split by rules.
             VStack(spacing: 0) {
+                RowDivider(inset: 0)
                 ForEach(Array(draft.criteria.enumerated()), id: \.element.id) { index, criterion in
                     CriterionEditRow(
-                        criterion: criterion, color: Theme.criterionColor(index),
+                        criterion: criterion, color: Theme.criterionColor(index), slot: index,
                         problem: problem(for: criterion, in: issues),
                         canMoveUp: index > 0, canMoveDown: index < draft.criteria.count - 1,
                         onOpen: { edit(criterion.id) },
                         onSetMaximum: { setMaximum($0, of: criterion.id) },
                         onMove: { move(index, by: $0) },
                         onRemove: { withAnimation(.snappy) { draft.criteria.removeAll { $0.id == criterion.id } } })
-                    RowDivider(inset: 16)
+                    RowDivider(inset: 0)
                 }
                 addRow
             }
-            .card(padding: 0)
         }
     }
 
     private var addRow: some View {
         Button(action: addCriterion) {
             Label("Add criterion", systemImage: "plus")
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                .foregroundStyle(Theme.tint)
-                .padding(.horizontal, 14)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(Rectangle())
         }
@@ -312,7 +346,10 @@ struct SystemEditorView: View {
 
     private func footer(_ proxy: ScrollViewProxy) -> some View {
         let issues = issues
-        return VStack(spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
+            // A firm line where the form ends and the total begins.
+            Rectangle().fill(Theme.ink).frame(height: 1).accessibilityHidden(true)
+            pointsSummary
             // Out of the way while typing, so it never covers the field.
             if focus == nil {
                 if let issue = issues.first {
@@ -329,7 +366,7 @@ struct SystemEditorView: View {
                 .disabled(isSaving || !issues.isEmpty || (isStandard && !hasChanges))
                 .accessibilityHint(issues.first?.message ?? "")
         }
-        .padding(.horizontal, Theme.spacing)
+        .padding(.horizontal, Theme.margin)
         .padding(.vertical, 10)
     }
 
@@ -442,15 +479,22 @@ struct SystemEditorView: View {
     }
 }
 
-private extension View {
-    /// A bar pinned above a scrolling form: `floatingFooter`, at the other end.
-    @ViewBuilder
-    func pinnedHeader<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
-        let bar = bar()
-        if #available(iOS 26, *) {
-            safeAreaBar(edge: .top, spacing: 0) { bar }
-        } else {
-            safeAreaInset(edge: .top, spacing: 0) { bar.background(.ultraThinMaterial) }
+/// The system's ten points as one tally strip: each criterion's marks in its colour, then any
+/// points not yet given out, faint, so the strip always shows all ten.
+private struct AllocationTally: View {
+    var criteria: [Criterion]
+
+    var body: some View {
+        let left = RankingRules.totalPoints - criteria.reduce(0) { $0 + max($1.maxPoints, 0) }
+        FlowLayout(spacing: TallyMetrics.groupGap, lineSpacing: 4) {
+            ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
+                TallyRow(points: criterion.maxPoints, max: max(criterion.maxPoints, 0),
+                         color: Theme.criterionColor(index), slot: index)
+            }
+            if left > 0 {
+                TallyRow(points: 0, max: left, color: .clear, slot: criteria.count)
+            }
         }
+        .accessibilityHidden(true)
     }
 }

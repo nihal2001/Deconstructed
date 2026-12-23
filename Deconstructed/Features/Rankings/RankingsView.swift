@@ -80,17 +80,17 @@ struct RankingsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                content.padding(Theme.spacing)
+                content
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.top, 8)
+                    .padding(.bottom, Theme.spacing)
+                    .background(alignment: .top) { TitleShapes(star: Theme.cobalt) }
             }
             .screenBackground()
+            // The title is set big in the page, with "Log a visit" beside it, so the bar is hidden
+            // here. The title still names the screen for the Back button of anything pushed.
             .navigationTitle("Rankings")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showPicker = true } label: {
-                        Label("Log a visit", systemImage: "square.and.pencil").labelStyle(.titleAndIcon)
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .appRoutes()
             .onChange(of: model.tabToReset, initial: true) { _, tab in
                 guard tab == .rankings else { return }
@@ -121,19 +121,25 @@ struct RankingsView: View {
         let all = unfiltered
         let shown = filtered(all)
         let drafts = model.draftVisits
-        return VStack(alignment: .leading, spacing: Theme.spacing) {
-            scopeCard
+        return VStack(alignment: .leading, spacing: 0) {
+            TabTitleRow(title: "Rankings") {
+                TabGlyphButton(title: "Log a visit", symbol: "square.and.pencil") { showPicker = true }
+            }
+            scopeBlock
             if let error = model.placeLoadError {
                 ErrorBanner(message: error.localizedDescription,
                             retry: error.isRetryable ? { model.retryPlaceLoads() } : nil)
+                    .padding(.top, 14)
             }
+            RowDivider(inset: 0).padding(.top, 14)
             if !drafts.isEmpty {
                 DraftsCard(drafts: drafts, onResume: { logRequest = $0 },
                            onView: { path.append(Route.visit($0, author: nil)) })
+                RowDivider(inset: 0)
             }
             if all.count > 1 || isFiltered { filters(for: all) }
             if shown.isEmpty {
-                emptyState(all: all).multilineTextAlignment(.center).card()
+                emptyState(all: all).multilineTextAlignment(.center).padding(.top, 8)
             } else {
                 rankedList(shown, of: all.count)
             }
@@ -141,6 +147,7 @@ struct RankingsView: View {
                 ProviderAttribution(isDemo: model.isDemo,
                                     thirdParty: model.thirdPartyCredits(
                                         for: shown.map(\.restaurantID) + drafts.map(\.restaurantID)))
+                    .padding(.top, 20)
             }
         }
     }
@@ -170,25 +177,27 @@ struct RankingsView: View {
         if let area, !values(\.area, in: all).contains(area) { self.area = nil }
     }
 
-    // MARK: Key panel
+    // MARK: Scope
 
-    private var scopeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+    /// Which system the list ranks by, flat under the title: the system as a menu, the rules
+    /// one tap away, and the system's ten points as a tally.
+    private var scopeBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 4) {
                 scopeMenu
                 Spacer(minLength: 0)
                 Button { showInfo = true } label: {
                     Image(systemName: "info.circle")
-                        .font(.title3)
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(Theme.ink)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.squish)
                 .accessibilityLabel("How this ranking works")
-                .padding(.trailing, -10) // lines the glyph up with the strip, not its target
+                .padding(.trailing, -10) // lines the glyph up with the margin, not its target
             }
-            .padding(.top, -8)
+            .padding(.vertical, -6)
 
             if let version = selectedVersion {
                 AllocationStrip(criteria: version.criteria)
@@ -198,7 +207,6 @@ struct RankingsView: View {
                     .foregroundStyle(Theme.inkSoft)
             }
         }
-        .hero()
     }
 
     private var scopeMenu: some View {
@@ -229,13 +237,13 @@ struct RankingsView: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(selectedSystem?.name ?? "All systems")
-                    .font(.display(.title3))
+                    .font(.subheadline.weight(.semibold))
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
                 if let number = shownVersionNumber {
-                    Text("· v\(number)").font(.display(.title3, weight: .regular)).fixedSize()
+                    Text("· v\(number)").font(.subheadline).foregroundStyle(Theme.inkSoft).fixedSize()
                 }
-                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
             }
             .foregroundStyle(Theme.ink)
             .frame(minHeight: 44)
@@ -263,13 +271,14 @@ struct RankingsView: View {
                 if showsArea { FilterMenu(title: "Area", options: areas, selection: $area) }
                 if isFiltered { clearButton }
             }
+            .padding(.vertical, 10)
         }
     }
 
     private var clearButton: some View {
         Button(action: clearFilters) {
             Text("Clear")
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.tint)
                 .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 44)
@@ -281,19 +290,21 @@ struct RankingsView: View {
 
     private func rankedList(_ entries: [RankedRestaurant], of total: Int) -> some View {
         let showsSystem = scope == .allSystems
-        return VStack(alignment: .leading, spacing: 8) {
+        // Only places the app knows can be opened, so only those get a row (and a rule).
+        let rows = entries.compactMap { entry in model.restaurants[entry.restaurantID].map { (entry, $0) } }
+        return VStack(alignment: .leading, spacing: 0) {
             // Ranks restart inside a filter, so that is said here. An unfiltered list needs no caption.
             if isFiltered {
                 Text(countLine(shown: entries.count, of: total))
                     .font(.footnote).foregroundStyle(Theme.inkSoft)
+                    .padding(.top, 4)
             }
-            ForEach(entries) { entry in
-                if let ref = model.restaurants[entry.restaurantID] {
-                    NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
-                        RankedRow(entry: entry, showsSystem: showsSystem)
-                    }
-                    .buttonStyle(.plain)
+            ForEach(Array(rows.enumerated()), id: \.element.0.id) { index, row in
+                if index > 0 { RowDivider(inset: 0) }
+                NavigationLink(value: Route.restaurant(placeID: row.1.providerPlaceID)) {
+                    RankedRow(entry: row.0, showsSystem: showsSystem)
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -364,13 +375,13 @@ struct RankingsView: View {
 
 struct RankedRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     var entry: RankedRestaurant
     /// Under "All systems" each score carries the name of the system that produced it.
     var showsSystem = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
-    private var isPodium: Bool { entry.rank <= 3 }
 
     /// "New American · Hayes Valley · 2 visits".
     private var detail: String {
@@ -381,63 +392,84 @@ struct RankedRow: View {
     var body: some View {
         let place = model.place(for: entry.restaurantID)
         let systemName = model.systemName(entry.revision.systemID)
-        HStack(alignment: .top, spacing: 12) {
-            VStack(spacing: 4) {
-                // The podium places get a glossy scoop each; tied ranks share one, like the rank.
-                let badge = RoundedRectangle(cornerRadius: Theme.badgeRadius, style: .continuous)
-                Text("\(entry.rank)")
-                    .font(.display(.title3, weight: .bold).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .foregroundStyle(Theme.onPodium(entry.rank))
-                    .frame(width: 42, height: 42)
-                    .background { Gloss(shape: badge, strength: 0.45) }
-                    .background(Theme.podium(entry.rank), in: badge)
-                    .shadow(color: Theme.podiumGlow(entry.rank).opacity(isPodium ? 0.35 : 0.08), radius: 8, y: 4)
-                    .scaleEffect(shown || reduceMotion ? 1 : 0.5)
-                    .animation(reduceMotion ? nil : Motion.pop.delay(0.05), value: shown)
-                if entry.isTied {
-                    Text("tied").font(.caption2.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+        let photo = entry.visit.photos.first
+        Group {
+            if typeSize.isAccessibilitySize {
+                // At the largest sizes the name gets the whole width under the rank and total.
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
+                        rank
+                        if let photo { OwnVisitPhoto(photo: photo).frame(width: 64, height: 64) }
+                        Spacer(minLength: 8)
+                        total
+                    }
+                    details(place: place, systemName: systemName)
+                }
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    rank
+                    if let photo { OwnVisitPhoto(photo: photo).frame(width: 76, height: 76) }
+                    details(place: place, systemName: systemName)
+                    total
                 }
             }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(model.displayName(for: entry.restaurantID))
-                        .font(.display(.headline))
-                        .foregroundStyle(Theme.ink)
-                        .multilineTextAlignment(.leading)
-                    if place?.isDemo == true { DemoBadge() }
-                }
-                if !detail.isEmpty {
-                    Text(detail).font(.footnote).foregroundStyle(Theme.inkSoft).multilineTextAlignment(.leading)
-                }
-                if showsSystem {
-                    Text("Scored with \(systemName)")
-                        .font(.footnote).foregroundStyle(Theme.inkSoft).multilineTextAlignment(.leading)
-                }
-                if let version = model.versions[entry.revision.versionID] {
-                    ScoreBar(version: version, scores: entry.revision.scores, height: 8)
-                        .padding(.top, 2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // The score sits in a round scoop, glossy and coloured for the podium.
-            Text("\(entry.total)")
-                .font(.display(.title2, weight: .bold).monospacedDigit())
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .foregroundStyle(isPodium ? Theme.onPodium(entry.rank) : Theme.ink)
-                .contentTransition(.numericText())
-                .frame(width: 54, height: 54)
-                .background { Gloss(shape: Circle(), strength: 0.45) }
-                .background(Theme.podium(entry.rank), in: Circle())
-                .shadow(color: Theme.podiumGlow(entry.rank).opacity(isPodium ? 0.35 : 0.08), radius: 10, y: 5)
         }
-        .card(padding: 12)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
         .onAppear { shown = true }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Rank \(entry.rank)\(entry.isTied ? ", tied" : ""). \(model.displayName(for: entry.restaurantID)). \(entry.total) out of 10, \(systemName) system.\(detail.isEmpty ? "" : " \(detail).")\(place?.isDemo == true ? " Demo data, not a real restaurant." : "")")
         .accessibilityValue(model.versions[entry.revision.versionID].map { ScoreText.spoken(version: $0, scores: entry.revision.scores) } ?? "")
         .accessibilityHint("Opens the restaurant")
+    }
+
+    /// The place in the list, plain on the ground. Tied ranks say so.
+    private var rank: some View {
+        VStack(spacing: 0) {
+            Text("\(entry.rank)")
+                .font(.display(.title3, weight: .bold).monospacedDigit())
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .scaleEffect(shown || reduceMotion ? 1 : 0.5)
+                .animation(reduceMotion ? nil : Motion.pop.delay(0.05), value: shown)
+            if entry.isTied {
+                Text("tied").font(.caption2.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+            }
+        }
+        .frame(minWidth: 26)
+    }
+
+    private func details(place: Place?, systemName: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(model.displayName(for: entry.restaurantID))
+                    .font(.display(.title3, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.leading)
+                if place?.isDemo == true { DemoBadge() }
+            }
+            if !detail.isEmpty {
+                Text(detail).font(.subheadline).foregroundStyle(Theme.inkSoft).multilineTextAlignment(.leading)
+            }
+            if showsSystem {
+                Text("Scored with \(systemName)")
+                    .font(.footnote).foregroundStyle(Theme.inkSoft).multilineTextAlignment(.leading)
+            }
+            if let version = model.versions[entry.revision.versionID] {
+                ScoreBar(version: version, scores: entry.revision.scores)
+                    .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The total, big and bare: the system's out-of-ten is the same on every row.
+    private var total: some View {
+        Text("\(entry.total)")
+            .font(.display(size: 44, relativeTo: .title1).monospacedDigit())
+            .foregroundStyle(Theme.ink)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .contentTransition(.numericText())
+            .frame(minWidth: 34, alignment: .trailing)
     }
 }

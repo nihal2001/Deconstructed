@@ -24,9 +24,13 @@ struct VisitDetailView: View {
     private var isMine: Bool { visit.userID == model.profile?.id }
     private var place: Place? { model.place(for: visit.restaurantID) }
 
+    private var dishKey: String? {
+        Dish.key(cuisine: place?.cuisine, name: place?.name ?? "")
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 28) {
                 header
                 if place?.name == nil, let ref = model.restaurants[visit.restaurantID],
                    let error = model.loadError(placeID: ref.providerPlaceID) {
@@ -34,20 +38,26 @@ struct VisitDetailView: View {
                                 retry: error.isRetryable ? { model.retryPlaceLoads() } : nil)
                 }
                 if let revision = visit.activeRevision {
-                    if isMine, visit.draftRevision != nil { reratingCard }
-                    verdict(revision)
-                    photos
+                    if isMine, visit.draftRevision != nil { reratingNotice }
                     breakdown(revision)
-                    if isMine, !visit.supersededRevisions.isEmpty { earlierRatings }
-                } else {
-                    if isMine { draftCard }
-                    if hasDetails { details.card() }
-                    photos
+                } else if isMine {
+                    draftSection
                 }
+                ordered
+                if !visit.notes.isEmpty {
+                    Text(visit.notes)
+                        .font(.body)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                infoRows
+                if isMine { bottomActions }
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
         }
-        .screenBackground()
+        .ground(.place)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if isMine {
@@ -56,8 +66,9 @@ struct VisitDetailView: View {
                         Button("Edit visit", systemImage: "pencil") { showEdit = true }.disabled(place == nil)
                         Button("Delete visit", systemImage: "trash", role: .destructive) { confirmDelete = true }
                     } label: {
-                        Label("Visit options", systemImage: "ellipsis.circle")
+                        Label("Visit options", systemImage: "ellipsis")
                     }
+                    .tint(Theme.ink)
                 }
             } else {
                 ToolbarItem(placement: .primaryAction) {
@@ -72,8 +83,9 @@ struct VisitDetailView: View {
                             }
                         }
                     } label: {
-                        Label("Review options", systemImage: "ellipsis.circle")
+                        Label("Review options", systemImage: "ellipsis")
                     }
+                    .tint(Theme.ink)
                 }
             }
         }
@@ -102,8 +114,10 @@ struct VisitDetailView: View {
 
     // MARK: Header
 
+    /// Whose visit, the restaurant as an eyebrow, the date as the title and the total big under
+    /// it, with the restaurant's dish in the corner.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             if let author, !isMine {
                 HStack(spacing: 10) {
                     Avatar(profile: author, size: 34)
@@ -112,66 +126,121 @@ struct VisitDetailView: View {
                         Text("@\(author.username)").font(.caption).foregroundStyle(Theme.inkSoft)
                     }
                 }
+                .accessibilityElement(children: .combine)
+                .padding(.bottom, 8)
             }
             if let ref = model.restaurants[visit.restaurantID] {
                 NavigationLink(value: Route.restaurant(placeID: ref.providerPlaceID)) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(model.displayName(for: visit.restaurantID))
-                            .font(.display(.title, weight: .bold))
-                            .foregroundStyle(Theme.ink)
+                            .font(.callout)
+                            .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
                         if place?.isDemo == true { DemoBadge() }
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.inkSoft)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.inkSoft)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.vertical, -8) // a full-height target that sits snug over the title
             }
-            dateAndVisibility
+            Text(dateTitle)
+                .font(.display(.largeTitle))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Visited \(visit.visitedOn.visitFormatted)")
+                .accessibilityAddTraits(.isHeader)
+            if let revision = visit.activeRevision {
+                total(revision).padding(.top, 6)
+            }
+        }
+        .dishCorner(dishKey)
+    }
+
+    /// "Dec 7", with the year when it isn't this one.
+    private var dateTitle: String {
+        let date = visit.visitedOn
+        let sameYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+        return sameYear
+            ? date.formatted(.dateTime.month(.abbreviated).day())
+            : date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    /// The total in big Bricolage with "/10", then the system it was scored with.
+    @ViewBuilder
+    private func total(_ revision: RatingRevision) -> some View {
+        let isCustom = model.systems[revision.systemID].map { !$0.isStandard } ?? false
+        let systemName = model.systemName(revision.systemID)
+        if let version = model.version(revision.versionID) {
+            let showsVersion = version.number > 1 || model.systems[version.systemID]?.currentVersionID != version.id
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(revision.total.map(String.init) ?? "–")
+                        .font(.display(size: 112, relativeTo: .largeTitle))
+                        .foregroundStyle(Theme.ink)
+                        .contentTransition(.numericText())
+                    Text("/\(RankingRules.totalPoints)")
+                        .font(.system(.title3, weight: .medium))
+                        .foregroundStyle(Theme.inkSoft)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                FlowLayout(spacing: 6, lineSpacing: 4) {
+                    Text(systemName).font(.subheadline).foregroundStyle(Theme.inkSoft)
+                    if isCustom { Tag(text: "Custom", tone: .saved) }
+                    if showsVersion { Tag(text: "v\(version.number)") }
+                }
+                if revision.total == nil {
+                    Text("\(RatingEngine.answeredCount(scores: revision.scores, version: version)) of \(version.criteria.count) criteria scored")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkSoft)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(totalSpoken(revision, version: version, systemName: systemName, isCustom: isCustom,
+                                            showsVersion: showsVersion))
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                ScoreBadge(total: revision.total, systemName: systemName, size: .large, isCustom: isCustom)
+                Text("The criteria for this rating aren't available.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkSoft)
+            }
         }
     }
 
-    private var dateAndVisibility: some View {
-        FlowLayout(spacing: 6, lineSpacing: 2) {
-            HStack(spacing: 4) {
-                Image(systemName: "calendar").imageScale(.small)
-                Text(visit.visitedOn.visitFormatted)
-            }
-            Text("·")
-            HStack(spacing: 4) {
-                Image(systemName: visit.visibility.symbol).imageScale(.small)
-                Text(visit.visibility.title)
-            }
-        }
-        .font(.footnote)
-        .foregroundStyle(Theme.inkSoft)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Visited \(visit.visitedOn.visitFormatted). Visibility: \(visit.visibility.title)")
+    private func totalSpoken(_ revision: RatingRevision, version: SystemVersion, systemName: String,
+                             isCustom: Bool, showsVersion: Bool) -> String {
+        let score = revision.total.map { "\($0) out of \(RankingRules.totalPoints)" }
+            ?? "No score yet, \(RatingEngine.answeredCount(scores: revision.scores, version: version)) of \(version.criteria.count) criteria scored"
+        return [score, "\(systemName) system", isCustom ? "custom" : nil,
+                showsVersion ? "version \(version.number)" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
     // MARK: A finished rating
 
-    /// The score with the person's own words, before the working behind it.
-    private func verdict(_ revision: RatingRevision) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            RatingSummary(revision: revision, size: .large, showsBreakdown: false)
-            if hasDetails {
-                RowDivider(inset: 0)
-                details
-            }
-        }
-        .card()
-    }
-
-    /// Left out when the criteria couldn't be loaded, which the card above already says.
+    /// Each criterion as a tally row, split by rules. Left out when the criteria couldn't be
+    /// loaded, which the header already says.
     @ViewBuilder
     private func breakdown(_ revision: RatingRevision) -> some View {
         if let version = model.version(revision.versionID) {
-            VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("How it adds up")
-                BreakdownList(version: version, scores: revision.scores).card()
+            criteriaRows(version: version, scores: revision.scores, showsDescriptions: true)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("How it adds up")
+        }
+    }
+
+    private func criteriaRows(version: SystemVersion, scores: [UUID: Int], showsDescriptions: Bool) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(version.criteria.enumerated()), id: \.element.id) { index, criterion in
+                RowDivider(inset: 0)
+                BreakdownRow(criterion: criterion, score: scores[criterion.id], color: Theme.criterionColor(index),
+                             showsDescription: showsDescriptions, slot: index)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 50)
             }
+            RowDivider(inset: 0)
         }
     }
 
@@ -187,36 +256,43 @@ struct VisitDetailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 12)
+            .padding(.bottom, 14)
         } label: {
-            Text("Earlier ratings (\(visit.supersededRevisions.count))")
-                .font(.display(.headline))
-                .foregroundStyle(Theme.ink)
-                .frame(minHeight: 44)
+            HStack {
+                Text("Earlier ratings")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 8)
+                Text("\(visit.supersededRevisions.count)")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.inkSoft)
+            }
+            .frame(minHeight: 44)
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Earlier ratings (\(visit.supersededRevisions.count))")
         }
-        .tint(Theme.inkSoft)
-        .padding(.horizontal, Theme.spacing)
-        .padding(.vertical, 4)
-        .card(padding: 0)
+        .tint(Theme.ink)
     }
 
     // MARK: An unfinished one
 
-    private var draftCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private var draftSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Tag(text: "Draft · not ranked", symbol: "pencil", tone: .warning)
             if let draft = visit.draftRevision {
-                Text(model.systemName(draft.systemID)).font(.display(.headline)).foregroundStyle(Theme.ink)
+                Text(model.systemName(draft.systemID)).font(.display(.title3, weight: .bold)).foregroundStyle(Theme.ink)
             }
             Text(draftProgress).font(.subheadline).foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
             if let draft = visit.draftRevision, let version = model.version(draft.versionID) {
-                BreakdownList(version: version, scores: draft.scores, showsDescriptions: false)
+                criteriaRows(version: version, scores: draft.scores, showsDescriptions: false)
             }
             Button("Finish scoring") { showEdit = true }
                 .buttonStyle(.primary)
                 .disabled(place == nil)
+                .padding(.top, 4)
         }
-        .card()
     }
 
     private var draftProgress: String {
@@ -226,60 +302,121 @@ struct VisitDetailView: View {
         return "\(answered) of \(version.criteria.count) criteria scored. \(next)"
     }
 
-    private var reratingCard: some View {
+    private var reratingNotice: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("You started re-rating this visit. The score below counts until you submit the new one.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
             Button("Finish re-rating") { showEdit = true }
                 .buttonStyle(.secondary)
                 .disabled(place == nil)
         }
-        .card()
     }
 
-    // MARK: Notes and photos
+    // MARK: Ordered, photos and the rest
 
-    private var hasDetails: Bool {
-        !visit.notes.isEmpty || !visit.dishes.isEmpty || visit.spendPerPerson != nil
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !visit.notes.isEmpty {
-                Text(visit.notes).font(.body).foregroundStyle(Theme.ink)
-            }
-            if !visit.dishes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Ordered").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSoft)
+    /// What was ordered: the photos as a strip that scrolls to the screen's edges, then the
+    /// dishes by name.
+    @ViewBuilder
+    private var ordered: some View {
+        if !visit.dishes.isEmpty || !visit.photos.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(visit.dishes.isEmpty ? "Photos" : "Ordered")
+                if !visit.photos.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(visit.photos) { PhotoThumbnail(photo: $0, size: 140, height: 168) }
+                        }
+                    }
+                    .contentMargins(.horizontal, Theme.margin, for: .scrollContent)
+                    .padding(.horizontal, -Theme.margin)
+                }
+                if !visit.dishes.isEmpty {
                     FlowLayout(spacing: 6) {
                         ForEach(visit.dishes, id: \.self) { Tag(text: $0) }
                     }
                 }
             }
+        }
+    }
+
+    /// Who can read it, the spend, and earlier ratings, as rows split by rules.
+    private var infoRows: some View {
+        VStack(spacing: 0) {
+            RowDivider(inset: 0)
+            infoRow("Shared with") {
+                HStack(spacing: 5) {
+                    Image(systemName: visit.visibility.symbol).imageScale(.small)
+                    Text(visit.visibility.title)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Visibility: \(visit.visibility.title)")
             if let spend = visit.spendPerPerson {
-                LabeledRow(symbol: "banknote",
-                           text: "\(spend.formatted(.currency(code: visit.currencyCode))) per person")
+                RowDivider(inset: 0)
+                infoRow("Spend") {
+                    Text("\(spend.formatted(.currency(code: visit.currencyCode))) per person")
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if visit.activeRevision != nil, isMine, !visit.supersededRevisions.isEmpty {
+                RowDivider(inset: 0)
+                earlierRatings
+            }
+            RowDivider(inset: 0)
+        }
+    }
+
+    private func infoRow<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title).font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink)
+            Spacer(minLength: 8)
+            value()
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkSoft)
+                .multilineTextAlignment(.trailing)
+        }
+        .frame(minHeight: 44)
+        .padding(.vertical, 4)
+    }
+
+    /// Delete as quiet warning text, edit as the dark pill.
+    private var bottomActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                deleteButton
+                Spacer(minLength: 0)
+                if visit.isCompleted { editButton.frame(maxWidth: 240) }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if visit.isCompleted { editButton }
+                deleteButton
             }
         }
     }
 
-    /// A strip that scrolls to the edges of the screen.
-    @ViewBuilder
-    private var photos: some View {
-        if !visit.photos.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(visit.photos) { PhotoThumbnail(photo: $0, size: 150) }
-                }
-            }
-            .contentMargins(.horizontal, Theme.spacing, for: .scrollContent)
-            .padding(.horizontal, -Theme.spacing)
+    private var editButton: some View {
+        Button("Edit visit") { showEdit = true }
+            .buttonStyle(.primary)
+            .disabled(place == nil)
+    }
+
+    private var deleteButton: some View {
+        Button {
+            confirmDelete = true
+        } label: {
+            Text("Delete visit")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.warning)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.squish)
     }
 }
 
-/// A superseded rating, kept quieter than the one that counts: no ring and no descriptions.
+/// A superseded rating, kept quieter than the one that counts: no big total and no descriptions.
 private struct EarlierRatingRow: View {
     @Environment(AppModel.self) private var model
     var revision: RatingRevision
@@ -323,6 +460,8 @@ struct PhotoThumbnail: View {
     @Environment(AppModel.self) private var model
     var photo: VisitPhoto
     var size: CGFloat = 84
+    /// Taller or shorter than it is wide; nil keeps it square.
+    var height: CGFloat? = nil
     @State private var image: UIImage?
 
     var body: some View {
@@ -331,11 +470,11 @@ struct PhotoThumbnail: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "photo").foregroundStyle(Theme.inkSoft)
+                Image(systemName: "photo").foregroundStyle(Theme.inkSoft.opacity(0.6))
             }
         }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        .frame(width: size, height: height ?? size)
+        .clipShape(RoundedRectangle(cornerRadius: min(Theme.cornerRadius, size * 0.22), style: .continuous))
         .task(id: photo.id) {
             if let data = await model.photoData(photo) { image = UIImage(data: data) }
         }

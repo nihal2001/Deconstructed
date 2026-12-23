@@ -8,6 +8,8 @@ struct AreaPickerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    /// The paper of the tab it opens from: peach on Discover, cream on the map.
+    var ground: Ground = .find
     @State private var text = ""
     @State private var lookUpTask: Task<Void, Never>?
     @State private var isLooking = false
@@ -35,11 +37,12 @@ struct AreaPickerSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacing) {
+                VStack(alignment: .leading, spacing: 18) {
                     entry
                     choices
                 }
-                .padding(Theme.spacing)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, Theme.spacing)
             }
             .partialSheetBackground()
             .navigationTitle("Search area")
@@ -48,6 +51,9 @@ struct AreaPickerSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+        // Its own paper, never glass.
+        .ground(ground)
+        .presentationBackgroundGround()
         .presentationDetents([.medium, .large])
         .onChange(of: text) { errorMessage = nil }
         .onChange(of: location.access) { _, access in
@@ -66,14 +72,16 @@ struct AreaPickerSheet: View {
                 Text(errorMessage).font(.footnote).foregroundStyle(Theme.warning)
             }
             if !text.isBlank {
-                Button(action: lookUp) {
-                    AreaRow(symbol: "mappin.and.ellipse", title: "Use “\(text.trimmed)”") {
-                        if isLooking { ProgressView().accessibilityLabel("Looking for this area") }
+                VStack(spacing: 0) {
+                    Button(action: lookUp) {
+                        AreaRow(symbol: "mappin.and.ellipse", title: "Use “\(text.trimmed)”") {
+                            if isLooking { ProgressView().accessibilityLabel("Looking for this area") }
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .disabled(isLooking)
+                    RowDivider(inset: 0)
                 }
-                .buttonStyle(.plain)
-                .disabled(isLooking)
-                .card(padding: 0)
             }
         }
     }
@@ -100,18 +108,21 @@ struct AreaPickerSheet: View {
                 .accessibilityLabel("Clear text")
             }
         }
-        .inputField()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.fill, in: Capsule())
     }
 
     // MARK: Choosing an area
 
     private var choices: some View {
+        // Plain rows on the sheet's paper, split by thin rules.
         VStack(alignment: .leading, spacing: 0) {
+            RowDivider(inset: 0)
             deviceRow
             group("Recent", areas: recentAreas)
             group("Demo neighbourhoods", detail: "Where the invented restaurants are", areas: demoAreas)
         }
-        .card(padding: 0)
         // A choice made now would be overwritten when the typed area is found.
         .disabled(isLooking)
     }
@@ -125,7 +136,7 @@ struct AreaPickerSheet: View {
                 location.useDeviceLocation()
                 dismiss()
             } label: {
-                AreaRow(symbol: "location.fill", title: "Current location") { checkmark(isActive) }
+                AreaRow(symbol: "location.fill", title: "Current location", isOn: isActive) { EmptyView() }
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isActive ? [.isSelected] : [])
@@ -156,16 +167,14 @@ struct AreaPickerSheet: View {
     @ViewBuilder
     private func group(_ title: String, detail: String? = nil, areas: [NamedArea]) -> some View {
         if !areas.isEmpty {
-            RowDivider()
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.dataKey).foregroundStyle(Theme.inkSoft).accessibilityAddTraits(.isHeader)
+                Text(title).font(.display(.headline, weight: .bold)).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
                 if let detail { Text(detail).font(.footnote).foregroundStyle(Theme.inkSoft) }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            .padding(.bottom, 4)
+            .padding(.top, 22)
+            .padding(.bottom, 6)
             ForEach(areas, id: \.name) { area in
-                if area.name != areas.first?.name { RowDivider(inset: 48) }
+                RowDivider(inset: area.name == areas.first?.name ? 0 : 34)
                 areaRow(area)
             }
         }
@@ -177,20 +186,10 @@ struct AreaPickerSheet: View {
             location.manualArea = area
             dismiss()
         } label: {
-            AreaRow(symbol: "mappin.and.ellipse", title: area.name) { checkmark(isActive) }
+            AreaRow(symbol: "mappin.and.ellipse", title: area.name, isOn: isActive) { EmptyView() }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
-    }
-
-    @ViewBuilder
-    private func checkmark(_ isActive: Bool) -> some View {
-        if isActive {
-            Image(systemName: "checkmark")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.tint)
-                .accessibilityHidden(true)
-        }
     }
 
     private func lookUp() {
@@ -209,11 +208,12 @@ struct AreaPickerSheet: View {
     }
 }
 
-/// One choice in the area sheet.
+/// One choice in the area sheet. The area in use is circled by the pen ring.
 private struct AreaRow<Trailing: View>: View {
     var symbol: String
     var title: String
     var detail: String?
+    var isOn = false
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -223,16 +223,21 @@ private struct AreaRow<Trailing: View>: View {
                 .frame(width: 22)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                    .padding(.horizontal, 2)
+                    .penRing(isOn, inset: EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 18), stretch: true)
+                    .animation(Motion.pop, value: isOn)
                 if let detail { Text(detail).font(.footnote).foregroundStyle(Theme.inkSoft) }
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             trailing
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .frame(minHeight: 48)
+        .frame(minHeight: 52)
         .contentShape(Rectangle())
     }
 }

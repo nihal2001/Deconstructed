@@ -43,8 +43,8 @@ struct PersonLabel: View {
     }
 }
 
-/// A person in a `RowPanel`: the avatar and name open their profile, and the controls beside
-/// them are separate targets.
+/// A person as a plain row on the ground: the avatar and name open their profile, and the
+/// controls beside them are separate targets. Lists put a rule between rows.
 struct PersonRow<Controls: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var person: UserProfile
@@ -64,16 +64,15 @@ struct PersonRow<Controls: View>: View {
             .accessibilityHint("Opens profile")
             HStack(spacing: 4) { controls }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 }
 
 struct FollowButton: View {
     enum Prominence {
-        /// A full-width button, for the one main action on a profile.
+        /// A little larger, for the one main action on a profile.
         case primary
-        /// A quiet capsule, so a list of people isn't a column of cobalt.
+        /// Row size, beside a person in a list.
         case row
     }
 
@@ -88,40 +87,30 @@ struct FollowButton: View {
             .accessibilityLabel(isFollowing ? "Following \(user.displayName). Tap to unfollow." : "Follow \(user.displayName)")
     }
 
-    @ViewBuilder
+    /// Not following: a dark pill that asks. Following: the word circled by the pen ring, like
+    /// anything else that is on.
     private var styledButton: some View {
-        switch prominence {
-        case .primary:
-            Group {
-                if isFollowing {
-                    AsyncButton("Following", action: toggle).buttonStyle(.secondary)
-                } else {
-                    AsyncButton("Follow", action: toggle).buttonStyle(.primary)
-                }
-            }
-            .frame(minHeight: 54) // the two styles differ in height, and the page shouldn't jump
-        case .row:
-            AsyncButton(action: toggle) { rowLabel }.buttonStyle(.squish)
-        }
+        AsyncButton(action: toggle) { label }.buttonStyle(.squish)
     }
 
-    private var rowLabel: some View {
-        ZStack {
-            // Both states take the wider one's room, so rows don't shift when tapped.
+    private var label: some View {
+        let isLarge = prominence == .primary
+        return ZStack {
+            // Both states take the wider one's room, so nothing shifts when tapped.
             Text("Following").hidden()
             Text(isFollowing ? "Following" : "Follow")
-                .foregroundStyle(isFollowing ? Theme.inkSoft : Theme.tint)
+                .foregroundStyle(isFollowing ? Theme.ink : Theme.onTint)
         }
-        .font(.subheadline.weight(.semibold))
+        .font(isLarge ? .headline : .subheadline.weight(.semibold))
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, 14)
-        .frame(minWidth: 96, minHeight: 36)
-        .background { Gloss(shape: Capsule(), strength: 0.4) }
-        .background { Capsule().fill(Theme.plate) }
-        .overlay { Capsule().strokeBorder(isFollowing ? Theme.rule : Theme.tint.opacity(0.4), lineWidth: 1) }
-        // A 36pt capsule in a 44pt target.
-        .padding(.vertical, 4)
+        .padding(.horizontal, isLarge ? 20 : 16)
+        .frame(minHeight: isLarge ? 42 : 36)
+        .background { Capsule().fill(isFollowing ? Color.clear : Theme.ink) }
+        .penRing(isFollowing, inset: EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 10), stretch: true)
+        .animation(Motion.pop, value: isFollowing)
+        // A capsule in a 44pt target.
+        .padding(.vertical, isLarge ? 1 : 4)
         .contentShape(Rectangle())
     }
 

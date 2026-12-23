@@ -12,6 +12,7 @@ struct VisitedListView: View {
             emptySymbol: "checkmark.circle", emptyTitle: "No visits yet",
             emptyMessage: "Restaurants appear here once you've submitted a rating for them.")
             .navigationTitle("Visited")
+            .navigationBarTitleDisplayMode(.large)
     }
 }
 
@@ -48,6 +49,7 @@ struct SavedListView: View {
             emptySymbol: "bookmark", emptyTitle: "Nothing saved",
             emptyMessage: "Save a restaurant from Discover or the map to keep it on your want-to-try list.")
             .navigationTitle("Want to try")
+            .navigationBarTitleDisplayMode(.large)
             .onChange(of: model.saved, initial: true) { kept = listed }
             // Logging a first visit takes a place off the list for good, so it keeps no row to undo.
             .onChange(of: model.visitedRestaurantIDs) { old, new in
@@ -81,6 +83,7 @@ struct ScoredListView: View {
             emptySymbol: "chart.bar", emptyTitle: "Nothing scored \(total)",
             emptyMessage: "Restaurants whose latest \(name) score is \(total) appear here.")
             .navigationTitle("Scored \(total)")
+            .navigationBarTitleDisplayMode(.large)
     }
 }
 
@@ -159,12 +162,12 @@ private struct PlaceList: View {
                 if entries.isEmpty {
                     EmptyState(symbol: emptySymbol, title: emptyTitle, message: emptyMessage,
                                actionTitle: "Find a restaurant", action: findRestaurant)
-                        .card()
                 } else {
                     filledList
                 }
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .scrollDismissesKeyboard(.immediately)
         .screenBackground()
@@ -182,9 +185,17 @@ private struct PlaceList: View {
             EmptyState(symbol: "magnifyingglass", title: "No matches",
                        message: "Nothing here fits that search or filter.",
                        actionTitle: "Clear", action: clear)
-                .card()
         } else {
-            RowPanel(shown) { PlaceListRow(entry: $0) }
+            // Flat rows on the ground, split by rules. The shared row brings a 14pt inset of its
+            // own, so the list reaches past the margin by as much to line its text up.
+            VStack(spacing: 0) {
+                rule
+                ForEach(shown) { entry in
+                    PlaceListRow(entry: entry)
+                    rule
+                }
+            }
+            .padding(.horizontal, -14)
         }
         ProviderAttribution(isDemo: model.isDemo)
     }
@@ -202,6 +213,10 @@ private struct PlaceList: View {
                 FilterMenu(title: "Area", options: areas.keys.sorted(), counts: areas, selection: $area)
             }
         }
+    }
+
+    private var rule: some View {
+        RowDivider(inset: 14).padding(.trailing, 14)
     }
 
     // MARK: Derived state

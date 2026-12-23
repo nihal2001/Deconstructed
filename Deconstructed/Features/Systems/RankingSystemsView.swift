@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The ranking system manager: the default in the key panel, everything else as short rows.
+/// The ranking system manager: the default first, circled, then everything else as flat rows.
 struct RankingSystemsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,16 +20,17 @@ struct RankingSystemsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.spacing) {
-                defaultPanel
-                others
+                systems
                 drafts
                 archived
                 explanation
             }
-            .padding(Theme.spacing)
+            .padding(.horizontal, Theme.margin)
+            .padding(.vertical, Theme.spacing)
         }
         .screenBackground()
-        .navigationTitle("Ranking Systems")
+        .navigationTitle("Ranking systems")
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Add ranking system", systemImage: "plus") { showNewEditor = true }
@@ -42,17 +43,37 @@ struct RankingSystemsView: View {
             SystemEditorView(system: system) { _ in }
         }
         .archiveConfirmation(for: archiving, isPresented: $confirmArchive)
+        // Ranking systems sit on the Profile's paper, wherever they are opened from.
+        .ground(.profile)
     }
 
     // MARK: Sections
 
+    /// The default first, circled, then every other usable system, as flat rows split by rules.
     @ViewBuilder
-    private var defaultPanel: some View {
+    private var systems: some View {
         if let system = model.defaultSystem {
-            NavigationLink(value: Route.system(system.id)) {
-                DefaultSystemPanel(system: system, criteria: model.currentVersion(of: system)?.criteria ?? [])
+            VStack(alignment: .leading, spacing: 0) {
+                RowDivider(inset: 0)
+                NavigationLink(value: Route.system(system.id)) {
+                    SystemRow(system: system, isDefault: true)
+                }
+                .buttonStyle(.squish)
+                RowDivider(inset: 0)
+                if !otherSystems.isEmpty {
+                    Text("Also available")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.inkSoft)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, 14)
+                        .padding(.bottom, 2)
+                    ForEach(otherSystems) { system in
+                        row(system)
+                        RowDivider(inset: 0)
+                    }
+                }
             }
-            .buttonStyle(.squish)
+            addButton.padding(.top, 8)
         } else {
             EmptyState(symbol: "slider.horizontal.3", title: "No system to rate with",
                        message: "Add a ranking system, or finish or restore one below.",
@@ -60,26 +81,38 @@ struct RankingSystemsView: View {
         }
     }
 
-    @ViewBuilder
-    private var others: some View {
-        if !otherSystems.isEmpty {
-            SectionTitle("Also available")
-            RowPanel(otherSystems) { system in row(system) }
-        } else if model.draftSystems.isEmpty, model.defaultSystem != nil {
-            Button {
-                showNewEditor = true
-            } label: {
-                Label("Add ranking system", systemImage: "plus")
-            }
-            .buttonStyle(.secondary(tint: Theme.tint))
+    /// A dark pill as wide as its words, under the list it adds to.
+    private var addButton: some View {
+        // As wide as its words, unless they are wider than the screen: then it wraps.
+        ViewThatFits(in: .horizontal) {
+            addButtonBody.fixedSize()
+            addButtonBody.multilineTextAlignment(.center)
         }
+    }
+
+    private var addButtonBody: some View {
+        Button {
+            showNewEditor = true
+        } label: {
+            Label("Add ranking system", systemImage: "plus")
+        }
+        .buttonStyle(.primary)
     }
 
     @ViewBuilder
     private var drafts: some View {
         if !model.draftSystems.isEmpty {
-            SectionTitle("Drafts", detail: "Not usable until every criterion and description is complete")
-            RowPanel(model.draftSystems) { system in row(system) }
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle("Drafts", detail: "Not usable until every criterion and description is complete")
+                VStack(spacing: 0) {
+                    RowDivider(inset: 0)
+                    ForEach(model.draftSystems) { system in
+                        row(system)
+                        RowDivider(inset: 0)
+                    }
+                }
+            }
+            .padding(.top, 8)
         }
     }
 
@@ -93,16 +126,16 @@ struct RankingSystemsView: View {
                     Text("Kept so past ratings stay readable. Can't be chosen for new ratings.")
                         .font(.footnote)
                         .foregroundStyle(Theme.inkSoft)
-                        .padding(.horizontal, 16)
                         .padding(.bottom, 12)
                     ForEach(systems) { system in
-                        RowDivider()
+                        RowDivider(inset: 0)
                         NavigationLink(value: Route.system(system.id)) { SystemRow(system: system) }
                             .buttonStyle(.plain)
                     }
                 }
+                RowDivider(inset: 0)
             }
-            .card(padding: 0)
+            .padding(.top, 8)
         }
     }
 
@@ -114,7 +147,8 @@ struct RankingSystemsView: View {
                 HStack(spacing: 6) {
                     Text("How ranking systems work")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.tint)
+                        .foregroundStyle(Theme.ink)
+                        .underline()
                     DisclosureChevron(isOpen: showsExplanation)
                 }
                 .frame(minHeight: 44)
@@ -146,38 +180,22 @@ struct RankingSystemsView: View {
     }
 }
 
-/// The system new ratings start with. Says nothing about what it is for: that is one tap away.
-private struct DefaultSystemPanel: View {
-    var system: RankingSystem
-    var criteria: [Criterion]
-
+/// "Default", circled by the pen ring: the system new ratings start with.
+struct DefaultMark: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Your default").font(.dataKey).foregroundStyle(Theme.inkSoft)
-                    FlowLayout(spacing: 8) {
-                        Text(system.name)
-                            .font(.display(.title2, weight: .bold))
-                            .foregroundStyle(Theme.ink)
-                            .multilineTextAlignment(.leading)
-                        KeyPanelKindTag(system: system)
-                        if system.hasUnpublishedEdits { Tag(text: "Unpublished edits", symbol: "pencil") }
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.inkSoft)
-                    .accessibilityHidden(true)
-            }
-            AllocationStrip(criteria: criteria)
-        }
-        .hero()
+        Text("Default")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .penRing(true, inset: EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 10), stretch: true)
+            .padding(.trailing, 8) // room for the loop's tail
+            .fixedSize()
+            .accessibilityLabel("Your default")
     }
 }
 
-/// `SystemKindTag` for the key panel, where its coloured text would be too dark to read.
+/// Says whether a system is standard or custom, in plain words on the ground.
 struct KeyPanelKindTag: View {
     var system: RankingSystem
 
@@ -193,6 +211,7 @@ struct KeyPanelKindTag: View {
 private struct SystemRow: View {
     @Environment(AppModel.self) private var model
     var system: RankingSystem
+    var isDefault = false
 
     private var criteria: [Criterion] {
         model.currentVersion(of: system)?.criteria ?? system.draft?.criteria ?? []
@@ -206,8 +225,11 @@ private struct SystemRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                FlowLayout(spacing: 8, lineSpacing: 4) {
-                    Text(system.name).font(.display(.headline)).foregroundStyle(Theme.ink)
+                FlowLayout(spacing: 10, lineSpacing: 6) {
+                    Text(system.name)
+                        .font(.display(.title2, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                    if isDefault { DefaultMark() }
                     if system.isDraftOnly {
                         Tag(text: "Draft", symbol: "pencil", tone: .warning)
                     } else {
@@ -217,7 +239,7 @@ private struct SystemRow: View {
                         Tag(text: "Unpublished edits", symbol: "pencil", tone: .warning)
                     }
                 }
-                Text(summary).font(.footnote).foregroundStyle(Theme.inkSoft)
+                Text(summary).font(.subheadline).foregroundStyle(Theme.inkSoft)
                 if !criteria.isEmpty {
                     // The line above already says this in words.
                     AllocationStrip(criteria: criteria, showsLegend: false).accessibilityHidden(true)
@@ -227,10 +249,10 @@ private struct SystemRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.inkSoft)
+                .foregroundStyle(Theme.ink)
                 .accessibilityHidden(true)
         }
-        .padding(14)
+        .padding(.vertical, 18)
         .contentShape(Rectangle())
     }
 }
