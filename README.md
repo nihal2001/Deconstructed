@@ -77,7 +77,7 @@ Only the anon key ships in the app. The service-role key is used solely inside t
 - A system's criteria live in **immutable versions**. Changing criteria publishes a new version; renaming does not. Every rating records the exact version it used and is never recalculated.
 - The three **standard** systems are shared by everyone, which is what makes community averages meaningful. Editing one creates a personal copy and puts the standard one in your archive; you can restore it and keep both.
 - A **rating revision** is one scoring of a visit. Changing scores, or re-rating with another system or version, adds a revision and marks the old one superseded. Only the active revision counts.
-- **Logging a visit** is a set of slides that don't scroll at normal text sizes: the date and system, then one slide per criterion (picking a score moves straight on), then notes, dishes, spend and photos, then a review where every row can be tapped to change it, who can see the visit is chosen, and **Submit rating** waits. A rated visit is one tap per criterion plus start, review and submit. **Save draft** is on the review slide, closing with unsaved scores offers it too, and a draft reopens at its first unscored criterion. Start from a restaurant, or from the pencil on Rankings, which lists drafts, saved places and places you've been.
+- **Logging a visit** is a set of slides that don't scroll at normal text sizes: the date and system, then one slide per criterion (picking a score moves straight on), then notes, dishes, spend and photos, then a review where every row can be tapped to change it, who can see the visit is chosen, and **Submit rating** waits. A rated visit is one tap per criterion plus start, review and submit. **Save draft** is on the review slide, closing with unsaved scores offers it too, and a draft reopens at its first unscored criterion. Start from a restaurant, or from the pencil on Scores, which lists drafts, saved places and places you've been.
 - **The Scores tab** ranks by one system and version by default. "All systems" labels each score with its system. Equal totals share a rank (1, 2, 2, 4) and are listed A–Z, with no hidden tiebreaker.
 - **Community scores** are per standard system version, count each person once through their latest public visit, and are marked "Limited ratings" under five people. Custom systems are never averaged.
 
@@ -165,7 +165,7 @@ The second needs Docker. It applies the migrations to a throwaway Postgres 17 an
 - **Saving a draft is always allowed**, including with a changed maximum awaiting review. Review is required before *publishing*.
 - **Renaming a system doesn't create a version.** Ratings show the system's current name with the version they used.
 - **New ratings use a system's latest version.** An existing rating can still be corrected under its own, older version.
-- **Rankings use the latest completed visit, not the best one.** Under a system filter, that means the latest visit rated with that system and version.
+- **Scores use the latest completed visit, not the best one.** Under a system filter, that means the latest visit rated with that system and version.
 - **Cuisine and area filters re-rank within the filter**, and only offer values the provider returned.
 - **A completed visit removes the place from "Want to try."**
 - **"Score all four criteria"** in the brief is read as "score every criterion of the chosen system". Fast Casual has three.
