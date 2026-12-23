@@ -17,11 +17,28 @@ enum ArtKit {
         let shapes: [Shape]
     }
 
-    /// Every dish, by key.
-    static let dishes: [String: Drawing] = loaded.dishes
-    /// The pen ring: watercolour stains under one ink loop.
-    static let ringStains: Drawing = loaded.stains
-    static let ringStroke: Drawing = loaded.stroke
+    /// A dish by key, parsed the first time it is drawn.
+    static func dish(_ key: String) -> Drawing? {
+        lock.lock(); defer { lock.unlock() }
+        if let ready = parsedDishes[key] { return ready }
+        guard let raw = file?.dishes[key] else { return nil }
+        let drawing = Drawing(box: box(raw.box), shapes: raw.shapes.map { shape in
+            Shape(path: SVGPath.parse(shape.d), fill: color(shape.fill), stroke: color(shape.stroke),
+                  width: CGFloat(shape.width ?? 0), opacity: shape.opacity ?? 1)
+        })
+        parsedDishes[key] = drawing
+        return drawing
+    }
+
+    /// Every dish, parsed now. For tests.
+    static var dishes: [String: Drawing] {
+        Dictionary(uniqueKeysWithValues: (file?.dishes.keys.map { $0 } ?? []).compactMap { key in dish(key).map { (key, $0) } })
+    }
+
+    /// The pen ring: watercolour stains under one ink loop. Small, and drawn on almost every
+    /// screen, so it is ready before anything else.
+    static let ringStains: Drawing = ring.stains
+    static let ringStroke: Drawing = ring.stroke
 
     private struct File: Decodable {
         struct DrawnShape: Decodable { let d: String; let fill: String?; let stroke: String?; let width: Double?; let opacity: Double? }
@@ -32,28 +49,28 @@ enum ArtKit {
         let ring: Ring
     }
 
-    private static let loaded: (dishes: [String: Drawing], stains: Drawing, stroke: Drawing) = {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var parsedDishes: [String: Drawing] = [:]
+
+    private static let file: File? = {
         guard let url = Bundle.main.url(forResource: "ArtKit", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(File.self, from: data) else {
-            let empty = Drawing(box: CGRect(x: 0, y: 0, width: 1, height: 1), shapes: [])
-            return ([:], empty, empty)
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(File.self, from: data)
+    }()
+
+    private static let ring: (stains: Drawing, stroke: Drawing) = {
+        guard let ring = file?.ring else {
+            let empty = Drawing(box: CGRect(x: 0, y: 0, width: 50, height: 50), shapes: [])
+            return (empty, empty)
         }
-        var dishes: [String: Drawing] = [:]
-        for (key, dish) in file.dishes {
-            dishes[key] = Drawing(box: box(dish.box), shapes: dish.shapes.map { shape in
-                Shape(path: SVGPath.parse(shape.d), fill: color(shape.fill), stroke: color(shape.stroke),
-                      width: CGFloat(shape.width ?? 0), opacity: shape.opacity ?? 1)
-            })
-        }
-        let ringBox = box(file.ring.box)
-        let stains = Drawing(box: ringBox, shapes: file.ring.stains.map {
+        let ringBox = box(ring.box)
+        let stains = Drawing(box: ringBox, shapes: ring.stains.map {
             Shape(path: SVGPath.parse($0.d), fill: .black, stroke: nil, width: 0, opacity: $0.opacity ?? 1)
         })
-        let stroke = Drawing(box: ringBox, shapes: file.ring.strokes.map {
+        let stroke = Drawing(box: ringBox, shapes: ring.strokes.map {
             Shape(path: SVGPath.parse($0.d), fill: .black, stroke: nil, width: 0, opacity: $0.opacity ?? 1)
         })
-        return (dishes, stains, stroke)
+        return (stains, stroke)
     }()
 
     private static func box(_ text: String) -> CGRect {
@@ -134,7 +151,7 @@ struct DishArt: View {
     var tint: Color? = nil
 
     var body: some View {
-        if let drawing = ArtKit.dishes[key] {
+        if let drawing = ArtKit.dish(key) {
             ArtCanvas(drawing: drawing, tint: tint)
         }
     }
@@ -191,17 +208,31 @@ struct PenRing: View {
     }
 }
 
+private struct PenRingModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var selected: Bool
+    var stain: Color?
+    var ink: Color
+    var inset: EdgeInsets
+    var stretch: Bool
+
+    func body(content: Content) -> some View {
+        content.background {
+            if selected {
+                PenRing(stain: stain, ink: ink, stretch: stretch)
+                    .padding(EdgeInsets(top: -inset.top, leading: -inset.leading, bottom: -inset.bottom, trailing: -inset.trailing))
+                    // Drawn on with a little spring; with Reduce Motion it just fades in.
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+    }
+}
+
 extension View {
     /// Circles this view with the pen ring when `selected`. `inset` widens the ring past the
     /// view's edges; round words, pass a wide horizontal inset so the loop's tail clears the text.
     func penRing(_ selected: Bool, stain: Color? = Theme.pale, ink: Color = Theme.ink,
                  inset: EdgeInsets = EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6), stretch: Bool = false) -> some View {
-        background {
-            if selected {
-                PenRing(stain: stain, ink: ink, stretch: stretch)
-                    .padding(EdgeInsets(top: -inset.top, leading: -inset.leading, bottom: -inset.bottom, trailing: -inset.trailing))
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-            }
-        }
+        modifier(PenRingModifier(selected: selected, stain: stain, ink: ink, inset: inset, stretch: stretch))
     }
 }

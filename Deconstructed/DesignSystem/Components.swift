@@ -22,12 +22,17 @@ struct Tag: View {
     var solid = false
 
     var body: some View {
+        // On paper, coloured text is hard to read, so the words are ink and the tone colours only
+        // the symbol. Solid tags are cut from the tone's colour with paper text.
         HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            if let symbol {
+                Image(systemName: symbol).imageScale(.small)
+                    .foregroundStyle(solid ? Theme.onTint : (tone == .neutral ? Theme.ink : tone.color))
+            }
             Text(text)
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(solid ? Theme.onTint : (tone == .neutral ? Theme.ink : tone.color))
+        .foregroundStyle(solid ? Theme.onTint : Theme.ink)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         // A flat paper tag: sunk into the ground, or cut from the tone's colour when solid.

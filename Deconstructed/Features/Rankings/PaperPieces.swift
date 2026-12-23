@@ -45,65 +45,17 @@ struct TabGlyphButton: View {
     }
 }
 
-/// A visit's own photo, cut with soft corners to whatever frame it is given. A sunk well holds
-/// its place while it loads. Callers only make room for one when the visit has a photo.
+/// A visit's own photo, cut with soft corners to whatever frame it is given. Loaded through the
+/// shared PhotoStore. Callers only make room for one when the visit has a photo.
 struct OwnVisitPhoto: View {
-    @Environment(AppModel.self) private var model
     var photo: VisitPhoto
     var cornerRadius: CGFloat = Theme.controlRadius
-    @State private var loaded: UIImage?
+    /// The longest side it is shown at, so it is decoded no bigger than that.
+    var points: CGFloat = 200
 
     var body: some View {
-        let image = loaded ?? PhotoCache.image(for: photo)
-        Theme.fill
-            .overlay {
-                if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .task(id: photo.id) {
-                if let cached = PhotoCache.image(for: photo) {
-                    loaded = cached
-                    return
-                }
-                guard let data = await model.photoData(photo), let image = PhotoCache.thumbnail(from: data) else { return }
-                PhotoCache.store(image, for: photo)
-                loaded = image
-            }
+        StoredPhoto(photo: photo, points: points, cornerRadius: cornerRadius)
             .accessibilityHidden(true)
-    }
-}
-
-/// Photos already fetched this session, so lists that redraw don't fetch them again.
-@MainActor
-private enum PhotoCache {
-    private static let images: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 60
-        return cache
-    }()
-
-    static func image(for photo: VisitPhoto) -> UIImage? {
-        images.object(forKey: photo.storagePath as NSString)
-    }
-
-    static func store(_ image: UIImage, for photo: VisitPhoto) {
-        images.setObject(image, forKey: photo.storagePath as NSString)
-    }
-
-    /// Uploads run up to 1,600 pixels; lists only need a small copy, so each is decoded small
-    /// rather than held full size.
-    static func thumbnail(from data: Data, maxPixels: Int = 600) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: image)
     }
 }
 

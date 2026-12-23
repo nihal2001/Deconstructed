@@ -61,38 +61,46 @@ struct ReconnectView: View {
 
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
-    /// Tabs are built the first time they're opened, then kept, so each keeps its place.
-    @State private var opened: Set<AppTab> = []
     /// How much of the bottom the floating bar (and the demo tag) covers, above the home indicator.
     @State private var barHeight: CGFloat = 84
+    /// The bar steps aside while typing, the way the system tab bar sat under the keyboard.
+    @State private var keyboardUp = false
 
     var body: some View {
         @Bindable var model = model
-        ZStack {
+        // The system tab view keeps each tab's lifecycle (appearing, refreshing, keyboard focus),
+        // with its own bar hidden in favour of the floating one.
+        TabView(selection: $model.selectedTab) {
             ForEach(AppTab.allCases, id: \.self) { tab in
-                if opened.contains(tab) || tab == model.selectedTab {
-                    let isCurrent = tab == model.selectedTab
-                    screen(for: tab)
-                        .environment(\.ground, tab.ground)
-                        .environment(\.floatingBarInset, barHeight)
-                        .opacity(isCurrent ? 1 : 0)
-                        .allowsHitTesting(isCurrent)
-                        .accessibilityHidden(!isCurrent)
-                }
+                screen(for: tab)
+                    .environment(\.ground, tab.ground)
+                    .environment(\.floatingBarInset, keyboardUp ? 0 : barHeight)
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(tab)
             }
         }
-        // The bar floats over every tab. Each screen keeps its content clear of it with
-        // `clearsFloatingBar()` (applied by `appRoutes()`), and scrolling content runs under it.
         .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                if model.isDemo { DemoRibbon() }
-                FloatingTabBar(selection: $model.selectedTab)
+            if !keyboardUp {
+                VStack(spacing: 8) {
+                    if model.isDemo { DemoRibbon() }
+                    FloatingTabBar(selection: $model.selectedTab) { tab in
+                        // Tapping the tab you're on goes back to its first screen.
+                        model.openRoot(of: tab)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height + 6 } action: { barHeight = $0 }
+                .transition(.opacity)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 6)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height + 6 } action: { barHeight = $0 }
         }
-        .onChange(of: model.selectedTab, initial: true) { _, tab in opened.insert(tab) }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.2)) { keyboardUp = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.2)) { keyboardUp = false }
+        }
     }
 
     @ViewBuilder
@@ -141,43 +149,52 @@ extension AppTab {
 }
 
 /// The tabs, as a dark pill floating over the screen, like the app's main buttons. The tab
-/// you're on is circled by the pen ring, washed in that tab's own paper colour.
+/// you're on is circled by the pen ring, washed faintly in that tab's own paper colour.
 struct FloatingTabBar: View {
     @Binding var selection: AppTab
+    /// Called when the tab already showing is tapped again.
+    var reselect: (AppTab) -> Void = { _ in }
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 10.5
+    @ScaledMetric(relativeTo: .body) private var glyphSize: CGFloat = 18
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(AppTab.allCases, id: \.self) { tab in
+            ForEach(Array(AppTab.allCases.enumerated()), id: \.element) { index, tab in
                 let on = tab == selection
                 Button {
-                    selection = tab
+                    if on { reselect(tab) } else { selection = tab }
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: tab.symbol)
-                            .font(.system(size: 18, weight: .medium))
+                            .font(.system(size: glyphSize, weight: .medium))
                             .frame(width: 34, height: 30)
-                            .penRing(on, stain: tab.ground.color, ink: Theme.pale,
+                            .penRing(on, stain: tab.ground.color.opacity(0.3), ink: Theme.pale,
                                      inset: EdgeInsets(top: 6, leading: 4, bottom: 4, trailing: 4))
                         Text(tab.title)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: labelSize, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(on ? Theme.pale : Theme.pale.opacity(0.66))
+                    .foregroundStyle(on ? Theme.pale : Theme.pale.opacity(0.7))
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.squish)
                 .accessibilityLabel(tab.title)
+                .accessibilityValue("Tab \(index + 1) of \(AppTab.allCases.count)")
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+                .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.symbol) }
             }
         }
         .padding(.horizontal, 6)
-        .frame(height: 66)
+        .frame(minHeight: 66)
         .background(Theme.night, in: Capsule())
         .shadow(color: Theme.night.opacity(0.16), radius: 0, x: 0, y: 6)
+        // The bar keeps its size at the largest text sizes; long-press shows each tab large.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .environment(\.colorScheme, .light)
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
         .accessibilityLabel("Tabs")
     }
 }

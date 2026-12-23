@@ -57,8 +57,9 @@ enum Theme {
 
     // Text
     static let ink = dynamic(light: UIColor(hex: inkHex), dark: UIColor(hex: paleHex))
-    /// Secondary text: 70% ink on light grounds, 88% paper on dark ones.
-    static let inkSoft = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.7), dark: UIColor(hex: paleHex).withAlphaComponent(0.88))
+    /// Secondary text: 82% ink on light grounds (4.5:1 on every paper, the vermillion sheet
+    /// included), 90% paper on dark ones.
+    static let inkSoft = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.82), dark: UIColor(hex: paleHex).withAlphaComponent(0.9))
     /// Text on a dark pill.
     static let onTint = dynamic(light: UIColor(hex: paleHex), dark: UIColor(hex: inkHex))
 
@@ -81,7 +82,7 @@ enum Theme {
     static let criterionColors: [Color] = [
         dynamic(light: UIColor(hex: 0xE0301F), dark: UIColor(hex: 0xFF8A78)),
         dynamic(light: UIColor(hex: 0x1F2FA8), dark: UIColor(hex: 0x7FB2FF)),
-        dynamic(light: UIColor(hex: 0xE39B00), dark: UIColor(hex: 0xFFD430)),
+        dynamic(light: UIColor(hex: 0xD18E00), dark: UIColor(hex: 0xFFD430)),
         dynamic(light: UIColor(hex: 0x00693F), dark: UIColor(hex: 0x45C886)),
         dynamic(light: UIColor(hex: 0xD6307A), dark: UIColor(hex: 0xFF8FB1)),
         dynamic(light: UIColor(hex: 0x6B3FA0), dark: UIColor(hex: 0xC2A3FF)),
@@ -92,7 +93,7 @@ enum Theme {
     }
 
     /// A missed point in a tally: the mark's place, in faint ink.
-    static let missedMark = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.2), dark: UIColor(hex: paleHex).withAlphaComponent(0.2))
+    static let missedMark = dynamic(light: UIColor(hex: inkHex).withAlphaComponent(0.3), dark: UIColor(hex: paleHex).withAlphaComponent(0.3))
 
     /// The scoring sheet for criterion `index`: vermillion, cobalt, amber, green, magenta,
     /// violet, then round again. The total sheet is aubergine.
@@ -291,42 +292,32 @@ enum Bricolage {
 }
 
 extension Font {
-    /// Headings, names and scores, in Bricolage Grotesque. Scales with Dynamic Type.
+    /// Headings, names and scores, in Bricolage Grotesque. Scales with Dynamic Type from the
+    /// environment, so `.dynamicTypeSize` limits apply, and follows text-size changes live.
     static func display(_ style: Font.TextStyle, weight: Font.Weight = .heavy) -> Font {
-        let (size, uiStyle): (CGFloat, UIFont.TextStyle) = switch style {
-        case .largeTitle: (46, .largeTitle)
-        case .title: (30, .title1)
-        case .title2: (24, .title2)
-        case .title3: (20, .title3)
-        case .headline: (17, .headline)
-        case .subheadline: (15, .subheadline)
-        case .callout: (16, .callout)
-        case .footnote: (13, .footnote)
-        case .caption: (12, .caption1)
-        case .caption2: (11, .caption2)
-        default: (17, .body)
+        let size: CGFloat = switch style {
+        case .largeTitle: 46
+        case .title: 30
+        case .title2: 24
+        case .title3: 20
+        case .headline: 17
+        case .subheadline: 15
+        case .callout: 16
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        default: 17
         }
-        return Font(Bricolage.uiFont(size: size, weight: Self.axis(weight), relativeTo: uiStyle))
+        return .custom(Bricolage.family, size: size, relativeTo: style).weight(weight)
     }
 
     /// Bricolage at a fixed design size, still scaled with Dynamic Type like `relativeTo`.
-    static func display(size: CGFloat, weight: Font.Weight = .heavy, relativeTo style: UIFont.TextStyle = .title1) -> Font {
-        Font(Bricolage.uiFont(size: size, weight: Self.axis(weight), relativeTo: style))
+    static func display(size: CGFloat, weight: Font.Weight = .heavy, relativeTo style: Font.TextStyle = .title) -> Font {
+        .custom(Bricolage.family, size: size, relativeTo: style).weight(weight)
     }
 
     /// Small keys over data ("Ranked with", "System").
     static let dataKey: Font = .system(.caption, weight: .semibold)
-
-    private static func axis(_ weight: Font.Weight) -> CGFloat {
-        switch weight {
-        case .black, .heavy: 800
-        case .bold: 700
-        case .semibold: 640
-        case .medium: 560
-        case .regular: 480
-        default: 420
-        }
-    }
 }
 
 // MARK: - Surfaces and buttons

@@ -350,10 +350,20 @@ struct AllocationStrip: View {
             .accessibilityHidden(true)
 
             if showsLegend {
-                Text(criteria.map { "\($0.name.isBlank ? "Unnamed" : $0.name) \($0.maxPoints)" }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
+                // Each name keeps a mark in its colour, so the strip's groups can be told apart by
+                // more than colour and order.
+                FlowLayout(spacing: 12, lineSpacing: 4) {
+                    ForEach(Array(criteria.enumerated()), id: \.element.id) { index, criterion in
+                        HStack(spacing: 5) {
+                            TallyMark(seed: index * 31)
+                                .fill(Theme.criterionColor(index))
+                                .frame(width: 6, height: 13)
+                            Text("\(criterion.name.isBlank ? "Unnamed" : criterion.name) \(criterion.maxPoints)")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.inkSoft)
+                        }
+                    }
+                }
             }
         }
         .accessibilityElement(children: .ignore)

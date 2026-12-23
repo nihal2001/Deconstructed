@@ -49,6 +49,7 @@ struct SplitMix {
 /// One criterion's tally: `max` marks, the first `points` in `color`. Nil points (not scored
 /// yet) draws every mark faint.
 struct TallyRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let points: Int?
     let max: Int
     let color: Color
@@ -61,7 +62,7 @@ struct TallyRow: View {
                 TallyMark(seed: slot * 31 + n)
                     .fill(n < (points ?? 0) ? color : Theme.missedMark)
                     .frame(width: TallyMetrics.markWidth, height: TallyMetrics.height)
-                    .animation(Motion.fill(n), value: points)
+                    .animation(reduceMotion ? nil : Motion.fill(n), value: points)
             }
         }
         .accessibilityHidden(true)

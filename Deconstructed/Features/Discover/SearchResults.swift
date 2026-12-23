@@ -406,7 +406,7 @@ struct PlaceTotal: View {
         VStack(alignment: alignment, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text(revision.total.map(String.init) ?? "–")
-                    .font(.display(size: size, weight: .heavy, relativeTo: .title1))
+                    .font(.display(size: size, weight: .heavy, relativeTo: .title))
                     .foregroundStyle(Theme.ink)
                 Text("/\(RankingRules.totalPoints)")
                     .font(.footnote.weight(.medium))
@@ -422,60 +422,15 @@ struct PlaceTotal: View {
     }
 }
 
-/// One of your own visit photos, as a square with soft corners. Each photo is fetched once per
-/// launch, shrunk to tile size and kept in memory, so scrolling back past it costs nothing. A
-/// photo that can't be loaded leaves no box behind: the row closes up round its text.
+/// One of your own visit photos, as a square with soft corners. Loaded through the shared
+/// PhotoStore; a photo that can't be loaded leaves no box behind.
 struct VisitPhotoTile: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.displayScale) private var displayScale
     var photo: VisitPhoto
     var size: CGFloat
-    @State private var image: UIImage?
-    @State private var failed = false
-
-    init(photo: VisitPhoto, size: CGFloat) {
-        self.photo = photo
-        self.size = size
-        _image = State(initialValue: VisitPhotoCache.shared.image(for: photo.id))
-    }
 
     var body: some View {
-        if !failed {
-            ZStack {
-                Theme.fill
-                if let image { Image(uiImage: image).resizable().scaledToFill() }
-            }
+        StoredPhoto(photo: photo, points: size, cornerRadius: 14)
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .task(id: photo.id) { await load() }
             .accessibilityHidden(true)
-        }
     }
-
-    private func load() async {
-        if let cached = VisitPhotoCache.shared.image(for: photo.id) {
-            image = cached
-            return
-        }
-        guard let data = await model.photoData(photo), let loaded = UIImage(data: data),
-              loaded.size.width > 0, loaded.size.height > 0 else {
-            failed = true
-            return
-        }
-        // Enough pixels to fill the tile, not the full photo.
-        let scale = size * displayScale / min(loaded.size.width, loaded.size.height)
-        let target = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
-        let tile = scale < 1 ? await loaded.byPreparingThumbnail(ofSize: target) ?? loaded : loaded
-        VisitPhotoCache.shared.store(tile, for: photo.id)
-        image = tile
-    }
-}
-
-@MainActor
-final class VisitPhotoCache {
-    static let shared = VisitPhotoCache()
-    private let images = NSCache<NSUUID, UIImage>()
-
-    func image(for id: UUID) -> UIImage? { images.object(forKey: id as NSUUID) }
-    func store(_ image: UIImage, for id: UUID) { images.setObject(image, forKey: id as NSUUID) }
 }

@@ -457,27 +457,16 @@ private struct EarlierRatingRow: View {
 }
 
 struct PhotoThumbnail: View {
-    @Environment(AppModel.self) private var model
     var photo: VisitPhoto
     var size: CGFloat = 84
     /// Taller or shorter than it is wide; nil keeps it square.
     var height: CGFloat? = nil
-    @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            Theme.fill
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: "photo").foregroundStyle(Theme.inkSoft.opacity(0.6))
-            }
-        }
-        .frame(width: size, height: height ?? size)
-        .clipShape(RoundedRectangle(cornerRadius: min(Theme.cornerRadius, size * 0.22), style: .continuous))
-        .task(id: photo.id) {
-            if let data = await model.photoData(photo) { image = UIImage(data: data) }
-        }
-        .accessibilityLabel("Photo from this visit")
+        StoredPhoto(photo: photo, points: max(size, height ?? size),
+                    cornerRadius: min(Theme.cornerRadius, size * 0.22))
+            .frame(width: size, height: height ?? size)
+            .accessibilityElement()
+            .accessibilityLabel("Photo from this visit")
     }
 }

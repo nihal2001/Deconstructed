@@ -346,7 +346,7 @@ struct VisitRowBlock: View {
     private func total(_ text: VisitText) -> some View {
         if let revision = text.revision {
             Text(revision.total.map(String.init) ?? "–")
-                .font(.display(size: 44, relativeTo: .title1).monospacedDigit())
+                .font(.display(size: 44, relativeTo: .title).monospacedDigit())
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .frame(minWidth: 34, alignment: .trailing)

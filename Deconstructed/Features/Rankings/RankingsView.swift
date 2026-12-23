@@ -466,7 +466,7 @@ struct RankedRow: View {
     /// The total, big and bare: the system's out-of-ten is the same on every row.
     private var total: some View {
         Text("\(entry.total)")
-            .font(.display(size: 44, relativeTo: .title1).monospacedDigit())
+            .font(.display(size: 44, relativeTo: .title).monospacedDigit())
             .foregroundStyle(Theme.ink)
             .lineLimit(1).minimumScaleFactor(0.5)
             .contentTransition(.numericText())
