@@ -122,14 +122,24 @@ struct ArtCanvas: View {
     let drawing: ArtKit.Drawing
     /// Recolours every shape: a dish cut from one sheet of paper.
     var tint: Color? = nil
+    /// The width of a pale paper edge cut round the whole drawing, like a sticker's.
+    var edge: CGFloat = 0
 
     var body: some View {
         Canvas { context, size in
             let box = drawing.box
-            let scale = min(size.width / box.width, size.height / box.height)
+            let scale = min((size.width - edge * 2) / box.width, (size.height - edge * 2) / box.height)
+            guard scale > 0 else { return }
             context.translateBy(x: (size.width - box.width * scale) / 2, y: (size.height - box.height * scale) / 2)
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: -box.minX, y: -box.minY)
+            if edge > 0 {
+                // Every shape swollen by the edge's width, in one colour, under the drawing.
+                for shape in drawing.shapes {
+                    context.stroke(shape.path, with: .color(Theme.pale),
+                                   style: StrokeStyle(lineWidth: shape.width + edge * 2 / scale, lineCap: .round, lineJoin: .round))
+                }
+            }
             for shape in drawing.shapes {
                 var layer = context
                 layer.opacity = shape.opacity

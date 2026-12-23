@@ -34,7 +34,8 @@ struct UserProfileView: View {
             .padding(.horizontal, Theme.margin)
             .padding(.top, 4)
             .padding(.bottom, Theme.spacing)
-            .background(alignment: .top) { TitleShapes(star: nil) }
+            .background(alignment: .top) { TitleShapes() }
+            .stickersBelow(.people)
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)

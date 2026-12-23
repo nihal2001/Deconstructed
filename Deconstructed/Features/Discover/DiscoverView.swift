@@ -14,13 +14,6 @@ struct DiscoverView: View {
     @State private var openedSuggestions: [PlaceSuggestion] = []
     /// Kept here rather than in the list, so opening and closing the field leaves them alone.
     @State private var filters = ResultFilters()
-    @State private var resuming: ResumedVisit?
-
-    private struct ResumedVisit: Identifiable {
-        var visit: Visit
-        var place: Place
-        var id: UUID { visit.id }
-    }
 
     private enum Content {
         case searching, typing, starting, results, landing
@@ -48,9 +41,19 @@ struct DiscoverView: View {
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.vertical, Theme.spacing)
+                .background(alignment: .top) {
+                    // Up beside the title, above the search field. Opening the field takes the
+                    // title away and moves the content up, so the sticker goes too.
+                    if content == .landing, !isSearchPresented {
+                        TitleStickers(set: .discover, size: 66, trailing: 28, top: -112)
+                    }
+                }
+                .stickersBelow(.discover)
             }
             .screenBackground()
             .navigationTitle("Discover")
+            // The title shares the bar's own line, so the search field starts higher up.
+            .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $discovery.query, isPresented: $isSearchPresented,
                         placement: .navigationBarDrawer(displayMode: .always), prompt: "Restaurant or cuisine")
             .onSubmit(of: .search, searchTypedText)
@@ -67,7 +70,6 @@ struct DiscoverView: View {
                 model.tabToReset = nil
             }
             .sheet(isPresented: $showAreaPicker) { AreaPickerSheet() }
-            .sheet(item: $resuming) { LogVisitView(place: $0.place, existing: $0.visit) }
         }
     }
 
@@ -103,7 +105,7 @@ struct DiscoverView: View {
                           onChangeArea: { showAreaPicker = true }, onClear: clearResults)
         case .landing:
             DiscoverLanding(onChooseArea: { showAreaPicker = true }, onSearchArea: searchArea, onSearch: runSearch,
-                            onResume: { resuming = ResumedVisit(visit: $0, place: $1) },
+                            onMoreCuisines: { isSearchPresented = true },
                             onSeeAllSaved: { path.append(Route.saved) })
         }
     }

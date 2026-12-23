@@ -104,8 +104,8 @@ private struct FollowersOnlySymbol: View {
 
 // MARK: - The visit in the feed
 
-/// A friend's visit as the feed shows it: their photo, the total and what each criterion got
-/// beside it, then the place, their note and any credit.
+/// A friend's visit as the feed shows it: their photo with the score beside it, then the place,
+/// their note and any credit. Without a photo, the place and the note take the photo's side.
 struct FeedVisitBlock: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -117,10 +117,22 @@ struct FeedVisitBlock: View {
     var body: some View {
         let text = text
         VStack(alignment: .leading, spacing: 12) {
-            scoreArea(text)
-            placeLines(text)
-            if !visit.notes.isBlank {
-                Text(visit.notes).font(.subheadline).foregroundStyle(Theme.ink).lineLimit(3)
+            if visit.photos.isEmpty, !isLargeText {
+                // The same halves as a card with a photo, so scores line up down the feed.
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        placeLines(text)
+                        note(lines: 6)
+                    }
+                    .padding(.top, 8) // the name's cap height meets the big number's
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    score(text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                scoreArea(text)
+                placeLines(text)
+                note(lines: 3)
             }
             if let attribution = text.attribution {
                 Text(attribution).font(.caption).foregroundStyle(Theme.inkSoft)
@@ -133,7 +145,14 @@ struct FeedVisitBlock: View {
         .task(id: model.placeReloadToken) { await model.ensurePlace(for: visit.restaurantID) }
     }
 
-    /// The photo takes half the width with the score beside it; without one, the score has it all.
+    @ViewBuilder
+    private func note(lines: Int) -> some View {
+        if !visit.notes.isBlank {
+            Text(visit.notes).font(.subheadline).foregroundStyle(Theme.ink).lineLimit(lines)
+        }
+    }
+
+    /// The photo takes half the width with the score beside it; at the largest text sizes they stack.
     @ViewBuilder
     private func scoreArea(_ text: VisitText) -> some View {
         let photo = visit.photos.first
@@ -254,17 +273,21 @@ struct FeedVisitBlock: View {
 
     private func placeLines(_ text: VisitText) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            let isHalf = visit.photos.isEmpty && !isLargeText
+            // In half the width the badge goes under the name, which needs the whole line.
+            let title = isHalf ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            title {
                 Text(model.displayName(for: visit.restaurantID))
                     .font(.display(.title2, weight: .bold))
                     .foregroundStyle(Theme.ink)
-                    .lineLimit(isLargeText ? nil : 2)
+                    .lineLimit(isLargeText ? nil : isHalf ? 4 : 2)
                     .redacted(reason: model.isLoadingName(of: visit.restaurantID) ? .placeholder : [])
                 if text.place?.isDemo == true { DemoBadge() }
             }
             if let subtitle = text.place?.subtitle, !subtitle.isEmpty {
                 Text(subtitle).font(.subheadline).foregroundStyle(Theme.inkSoft)
-                    .lineLimit(isLargeText ? nil : 1)
+                    .lineLimit(isLargeText ? nil : isHalf ? 2 : 1)
             }
         }
     }

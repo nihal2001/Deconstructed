@@ -43,6 +43,7 @@ struct AreaPickerSheet: View {
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.vertical, Theme.spacing)
+                .stickersBelow(.discover)
             }
             .partialSheetBackground()
             .navigationTitle("Search area")

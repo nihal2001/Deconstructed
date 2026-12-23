@@ -43,6 +43,9 @@ struct FriendsView: View {
                 .padding(.horizontal, Theme.margin)
                 .padding(.top, 8)
                 .padding(.bottom, Theme.spacing)
+                // Between the title and "Find people".
+                .background(alignment: .top) { TitleStickers(set: .friends, size: 70, trailing: 84, top: 2) }
+                .stickersBelow(.friends)
             }
             .screenBackground()
             // The title is set big in the page, with "Find people" beside it, so the bar is hidden

@@ -84,7 +84,10 @@ struct RankingsView: View {
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 8)
                     .padding(.bottom, Theme.spacing)
-                    .background(alignment: .top) { TitleShapes(star: Theme.cobalt) }
+                    // Between the title and "Log a visit".
+                    .background(alignment: .top) { TitleStickers(set: .rankings, size: 66, trailing: 62, top: 4) }
+                    .background(alignment: .top) { TitleShapes() }
+                    .stickersBelow(.rankings)
             }
             .screenBackground()
             // The title is set big in the page, with "Log a visit" beside it, so the bar is hidden

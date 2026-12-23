@@ -18,7 +18,7 @@ Prices and policies were checked on **7 October 2026** against the pages linked 
 | Opening a map tile: tapping a pin, or swiping to a card in a group | Place Details, once per place per launch | Place Details Enterprise | the six core fields plus price level, website, phone, current opening hours. The tile shows the price level, and the restaurant page then needs no further request |
 | Tapping **Show hours, phone and website** on a restaurant page not opened from the map | Place Details | Place Details Enterprise | adds price level, website, phone, current opening hours |
 | Map tab drawing a saved or visited pin with no fresh coordinate | Place Details | Place Details Essentials | ID, coordinate |
-| A row in Rankings, Visited, Want to try, the feed, Discover's saved places and unfinished rating, or the Log a visit picker whose name isn't in memory | Place Details | Place Details Pro | the six core fields |
+| A row in Rankings, Visited, Want to try, the feed, Discover's saved places, or the Log a visit picker whose name isn't in memory | Place Details | Place Details Pro | the six core fields |
 | Panning or zooming the map | **nothing** | – | – |
 
 Never requested: photos, ratings, review text, editorial summaries. Photos in the app are the user's own.

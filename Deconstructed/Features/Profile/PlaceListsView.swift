@@ -168,6 +168,7 @@ private struct PlaceList: View {
             }
             .padding(.horizontal, Theme.margin)
             .padding(.vertical, Theme.spacing)
+            .stickersBelow(.places)
         }
         .scrollDismissesKeyboard(.immediately)
         .screenBackground()

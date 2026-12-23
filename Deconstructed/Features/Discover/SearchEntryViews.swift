@@ -103,41 +103,33 @@ struct RecentSearchList: View {
     }
 }
 
-/// Cuisines to search for with a tap, for someone who knows the kind of food but not a name.
+/// Every cuisine to search for with a tap, for someone who knows the kind of food but not a name.
 /// Each tap is a paid search in live mode, so nothing here runs by itself.
 struct CuisineChips: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
     var title: String
-    /// On the landing the chips stay on one line that scrolls, so the rows below stay in view.
-    var isOneLine = false
     var onSelect: (String) -> Void
 
-    private static let common = ["Italian", "Japanese", "Mexican", "Chinese", "Indian", "Thai", "Pizza", "Bakery"]
+    private static let common = ["Italian", "Japanese", "Mexican", "Pizza", "Ramen", "Seafood",
+                                 "Chinese", "Indian", "Thai", "Bakery"]
 
     /// In the demo, only cuisines its invented restaurants serve, so each one finds something.
-    private var cuisines: [String] {
-        guard model.isDemo else { return Self.common }
+    static func cuisines(isDemo: Bool) -> [String] {
+        guard isDemo else { return common }
         var seen = Set<String>()
-        return Array(DemoCatalog.restaurants.map(\.cuisine).filter { seen.insert($0).inserted }.prefix(8))
+        return DemoCatalog.restaurants.map(\.cuisine).filter { seen.insert($0).inserted }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title, detail: detail)
-            if isOneLine, !typeSize.isAccessibilitySize {
-                ChipRow { chips }
-            } else {
-                FlowLayout(spacing: 8, lineSpacing: 2) { chips }
+            FlowLayout(spacing: 8, lineSpacing: 2) {
+                ForEach(Self.cuisines(isDemo: model.isDemo), id: \.self) { cuisine in
+                    Button { onSelect(cuisine) } label: { ChipLabel(text: cuisine) }
+                        .buttonStyle(.squish)
+                        .accessibilityHint("Searches for this cuisine")
+                }
             }
-        }
-    }
-
-    private var chips: some View {
-        ForEach(cuisines, id: \.self) { cuisine in
-            Button { onSelect(cuisine) } label: { ChipLabel(text: cuisine) }
-                .buttonStyle(.squish)
-                .accessibilityHint("Searches for this cuisine")
         }
     }
 

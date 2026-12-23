@@ -22,8 +22,8 @@ struct DeconstructedApp: App {
             UINavigationBar.appearance().scrollEdgeAppearance = nav
         }
 
-        // Search fields are wells sunk into the ground.
-        UISearchTextField.appearance().backgroundColor = UIColor(hex: Theme.inkHex).withAlphaComponent(0.09)
+        // Search fields are strips of pale paper laid on the ground, so they stand out from it.
+        UISearchTextField.appearance().backgroundColor = UIColor(hex: Theme.paleHex)
     }
 
     var body: some Scene {

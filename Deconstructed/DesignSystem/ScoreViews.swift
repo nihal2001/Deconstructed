@@ -393,7 +393,9 @@ struct FlowLayout: Layout {
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for subview in subviews {
             let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0, x + size.width > width {
+            // A point of slack: the width handed back at placement is rounded to the pixel, which
+            // could otherwise wrap a last item that was measured as fitting.
+            if x > 0, x + size.width > width + 1 {
                 x = 0
                 y += rowHeight + (lineSpacing ?? spacing)
                 rowHeight = 0

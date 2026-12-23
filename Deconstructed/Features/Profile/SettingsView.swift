@@ -31,6 +31,7 @@ struct SettingsView: View {
             .padding(.horizontal, Theme.margin)
             .padding(.top, 4)
             .padding(.bottom, Theme.spacing)
+            .stickersBelow(.settings)
         }
         .screenBackground()
         .navigationTitle("Settings")
@@ -251,6 +252,7 @@ struct DefaultVisibilityView: View {
             }
             .padding(.horizontal, Theme.margin)
             .padding(.vertical, Theme.spacing)
+            .stickersBelow(.settings)
         }
         .screenBackground()
         .navigationTitle("Default visibility")

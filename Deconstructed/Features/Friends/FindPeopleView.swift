@@ -52,6 +52,7 @@ struct FindPeopleView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Theme.margin)
                 .padding(.vertical, Theme.spacing)
+                .stickersBelow(.people)
         }
         .screenBackground()
         .navigationTitle("Find people")

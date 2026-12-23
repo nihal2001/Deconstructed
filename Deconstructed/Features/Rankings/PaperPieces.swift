@@ -59,30 +59,17 @@ struct OwnVisitPhoto: View {
     }
 }
 
-/// Big quiet shapes cut from a shade of the ground, behind a page's title. Decoration only.
+/// A big quiet circle cut from a shade of the ground, behind a page's title. Decoration only.
 struct TitleShapes: View {
     @Environment(\.ground) private var ground
-    @Environment(\.dynamicTypeSize) private var typeSize
-    /// The small star's colour. Nil leaves only the circle, where an action sits up there.
-    var star: Color?
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Circle()
-                .fill(ground.tone)
-                .frame(width: 230, height: 230)
-                .offset(x: 110, y: -120)
-            // A bigger title would run under the star, so it only shows at ordinary sizes.
-            if let star, typeSize <= .xLarge {
-                // Between the title and the glyph beside it.
-                Image(systemName: "sparkle")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(star)
-                    .offset(x: -92, y: 4)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .topTrailing)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        Circle()
+            .fill(ground.tone)
+            .frame(width: 230, height: 230)
+            .offset(x: 110, y: -120)
+            .frame(maxWidth: .infinity, alignment: .topTrailing)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

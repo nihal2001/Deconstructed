@@ -28,6 +28,7 @@ struct SystemDetailView: View {
                 content(system)
                     .padding(.horizontal, Theme.margin)
                     .padding(.vertical, Theme.spacing)
+                    .stickersBelow(.systems)
             } else {
                 EmptyState(symbol: "questionmark.circle", title: "System not found", message: "It may have been deleted.")
             }

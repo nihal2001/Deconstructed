@@ -27,6 +27,7 @@ struct RankingSystemsView: View {
             }
             .padding(.horizontal, Theme.margin)
             .padding(.vertical, Theme.spacing)
+            .stickersBelow(.systems)
         }
         .screenBackground()
         .navigationTitle("Ranking systems")

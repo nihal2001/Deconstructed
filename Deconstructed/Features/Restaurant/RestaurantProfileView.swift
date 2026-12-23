@@ -37,6 +37,7 @@ struct RestaurantProfileView: View {
             .padding(.horizontal, Theme.margin)
             .padding(.top, 8)
             .padding(.bottom, 32)
+            .stickersBelow(.visit)
         }
         .ground(.place)
         .navigationBarTitleDisplayMode(.inline)

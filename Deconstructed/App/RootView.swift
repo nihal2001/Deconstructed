@@ -215,6 +215,8 @@ struct DemoRibbon: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Theme.pale, in: Capsule())
+        // An ink edge, so it stands clear of pale paper scrolling under it.
+        .overlay { Capsule().strokeBorder(Theme.night, lineWidth: 1.5) }
         .environment(\.colorScheme, .light)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Demo mode. Restaurants and people shown are fictional.")

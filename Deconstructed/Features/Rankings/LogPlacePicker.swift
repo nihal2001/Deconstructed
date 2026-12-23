@@ -80,6 +80,7 @@ struct LogPlacePicker: View {
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.vertical, Theme.spacing)
+                .stickersBelow(.places)
             }
             .partialSheetBackground()
             .navigationTitle("Log a visit")

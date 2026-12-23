@@ -30,7 +30,18 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.bottom, Theme.spacing)
+                .background(alignment: .topTrailing) {
+                    // Across from the avatar, and no taller, so a long name below stays clear.
+                    if !typeSize.isAccessibilitySize {
+                        HStack(alignment: .bottom, spacing: 6) {
+                            Sticker(key: "tacos", size: 76, angle: -14)
+                            Sticker(key: "yellowtail", size: 102, angle: 10)
+                        }
+                        .padding(.trailing, 22)
+                    }
+                }
                 .background(alignment: .topTrailing) { PaperShapes() }
+                .stickersBelow(.profile)
             }
             .screenBackground()
             // The name leads the page, so the bar carries only the settings button.
@@ -339,7 +350,7 @@ private struct ScoreChart: View {
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         .frame(maxWidth: .infinity)
-        .frame(minHeight: 148)
+        .frame(minHeight: 96) // grows with the tallest stack
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(total) out of 10, \(count == 0 ? "no" : "\(count)") restaurant\(count == 1 ? "" : "s")")
